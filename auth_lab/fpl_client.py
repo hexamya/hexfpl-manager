@@ -125,13 +125,15 @@ class FPLClient:
         entry = self.own_entry()
         return entry, self._dashboard_for_entry(entry)
 
-    def submit_lineup_once(self, entry, picks):
+    def submit_lineup_once(self, entry, picks, chip=None):
+        if chip not in (None, "3xc", "bboost"):
+            raise APIError("Invalid lineup chip")
         if type(entry) is not int or entry <= 0:
             raise APIError("Invalid entry")
         response = self.manager.http.post(
             API + f"my-team/{entry}/",
             headers={"X-API-Authorization": "Bearer " + self.manager.access_token()},
-            json={"chip": None, "picks": picks},
+            json={"chip": chip, "picks": picks},
             allow_redirects=False,
         )
         if response.status_code not in (200, 204):
@@ -158,14 +160,16 @@ class FPLClient:
         data["baseline"] = fingerprint(data)
         return entry, data
 
-    def submit_transfers_once(self, entry, event, transfers):
+    def submit_transfers_once(self, entry, event, transfers, chip=None):
+        if chip not in (None, "wildcard", "freehit"):
+            raise APIError("Invalid transfer chip")
         if type(entry) is not int or entry <= 0 or type(event) is not int or event <= 0:
             raise APIError("Invalid entry or event")
         response = self.manager.http.post(
             API + "transfers/",
             headers={"X-API-Authorization": "Bearer " + self.manager.access_token()},
             json={"confirmed": True, "entry": entry, "event": event,
-                  "transfers": transfers, "chip": None},
+                  "transfers": transfers, "chip": chip},
             allow_redirects=False,
         )
         if response.status_code not in (200, 201, 204):

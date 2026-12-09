@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, StrictInt, StrictBool
 from lineup import preview, LineupError
 from lineup_save import LineupSaver, SaveUnknown
 from transfer_save import TransferSaver
+from chip_save import ChipSaver
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 import uvicorn
@@ -28,6 +29,7 @@ class Selection(BaseModel):
 class PreviewRequest(BaseModel):
     original: Selection
     draft: Selection
+    chip: str | None = None
 
 class SaveRequest(BaseModel):
     ticket: str = Field(min_length=16, max_length=128)
@@ -44,12 +46,17 @@ class TransferMove(BaseModel):
 class TransferPreview(BaseModel):
     baseline: str = Field(min_length=64, max_length=64)
     moves: list[TransferMove] = Field(min_length=1, max_length=15)
+    chip: str | None = None
 
-def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False, allow_paid=False):
+class ChipSaveRequest(SaveRequest):
+    expected_chip: str
+
+def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False, allow_paid=False, enable_chips=False):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     lock = Lock()
     saver = LineupSaver(client, enabled=enable_save)
     transfer_saver = TransferSaver(client, enabled=enable_transfers, allow_paid=allow_paid)
+    chip_saver = ChipSaver(client, enabled=enable_chips)
 
     @app.middleware("http")
     async def headers(request, call_next):
@@ -101,6 +108,8 @@ def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False
 
     @app.post("/api/market/preview")
     def transfer_preview(body: TransferPreview, x_hexfpl_ui_key: str = Header(default="")):
+        if body.chip is not None:
+            return read(lambda: chip_saver.review("transfer", body.chip, {"baseline":body.baseline, "moves":[m.model_dump() for m in body.moves]}), x_hexfpl_ui_key)
         return read(lambda: transfer_saver.review(body.baseline,
                                  [m.model_dump() for m in body.moves]), x_hexfpl_ui_key)
 
@@ -112,6 +121,8 @@ def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False
 
     @app.post("/api/lineup/preview")
     def lineup_preview(body: PreviewRequest, x_hexfpl_ui_key: str = Header(default="")):
+        if body.chip is not None:
+            return read(lambda: chip_saver.review("lineup", body.chip, {"original":body.original.model_dump(), "draft":body.draft.model_dump()}), x_hexfpl_ui_key)
         return read(lambda: saver.review(body.original.model_dump(), body.draft.model_dump()),
                     x_hexfpl_ui_key)
 
@@ -120,6 +131,12 @@ def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False
         if not enable_save:
             raise HTTPException(403, "Lineup saving disabled")
         return read(lambda: saver.save(body.ticket, body.confirmed), x_hexfpl_ui_key)
+
+    @app.post("/api/chip/save")
+    def chip_save(body: ChipSaveRequest, x_hexfpl_ui_key: str = Header(default="")):
+        if not enable_chips:
+            raise HTTPException(403, "Chip activation disabled")
+        return read(lambda: chip_saver.save(body.ticket, body.confirmed, body.expected_chip), x_hexfpl_ui_key)
 
     if (dist / "index.html").is_file():
         @app.get("/")
@@ -130,7 +147,7 @@ def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False
     return app
 
 
-def run(port, enable_save=False, enable_transfers=False, allow_paid=False):
+def run(port, enable_save=False, enable_transfers=False, allow_paid=False, enable_chips=False):
     from lab import guarded_session
     from persistent_session import ask_vault
     if not (DIST / "index.html").is_file():
@@ -141,7 +158,7 @@ def run(port, enable_save=False, enable_transfers=False, allow_paid=False):
         try:
             manager.refresh()
             key = secrets.token_urlsafe(24)
-            app = create_app(FPLClient(manager), key, enable_save=enable_save, enable_transfers=enable_transfers, allow_paid=allow_paid)
+            app = create_app(FPLClient(manager), key, enable_save=enable_save, enable_transfers=enable_transfers, allow_paid=allow_paid, enable_chips=enable_chips)
             print('Paid-transfer saving enabled.' if enable_transfers and allow_paid else 'Free-transfer saving enabled.' if enable_transfers else 'Transfer preview only.')
             print("Lineup saving enabled." if enable_save else "Preview-only mode.")
             print("Private dashboard: http://127.0.0.1:" + str(port), flush=True)
@@ -185,6 +202,7 @@ def mock():
         assert http.post("/api/lineup/preview", json=body, headers=headers).status_code == 400
         assert http.post("/api/lineup/save", json={"ticket":"a"*32,"confirmed":True}, headers=headers).status_code == 403
         assert http.post("/api/market/save", json={"ticket":"a"*32,"confirmed":True,"expected_hit":0}, headers=headers).status_code == 403
+        assert http.post("/api/chip/save", json={"ticket":"a"*32,"confirmed":True,"expected_chip":"3xc"}, headers=headers).status_code == 403
     print("PASS: dashboard access key, preview and disabled-by-default saves")
 
 
@@ -195,11 +213,12 @@ if __name__ == "__main__":
     parser.add_argument("--enable-lineup-save", action="store_true")
     parser.add_argument("--enable-transfer-save", action="store_true")
     parser.add_argument("--enable-paid-transfers", action="store_true")
+    parser.add_argument("--enable-chip-save", action="store_true")
     args = parser.parse_args()
     if args.enable_paid_transfers and not args.enable_transfer_save:
         parser.error("--enable-paid-transfers requires --enable-transfer-save")
     try:
-        mock() if args.mock else run(args.port, args.enable_lineup_save, args.enable_transfer_save, args.enable_paid_transfers)
+        mock() if args.mock else run(args.port, args.enable_lineup_save, args.enable_transfer_save, args.enable_paid_transfers, args.enable_chip_save)
     except Exception as exc:
         print("FAIL:", type(exc).__name__, file=sys.stderr)
         sys.exit(1)

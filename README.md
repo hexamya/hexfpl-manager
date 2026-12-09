@@ -43,7 +43,8 @@ Optional read-only live probes are described in [auth_lab/README.md](auth_lab/RE
 - [x] Validate transfer planner and server-side preview (user-reported).
 - [ ] Validate opt-in free-transfer submission live.
 - [ ] Validate opt-in paid transfers and gameweek countdown.
-- [ ] Implement chip activation and cancellation with verified contracts.
+- [ ] Validate opt-in chip activation (all four chips) live.
+- [ ] Verify cancellation and active-chip editing contracts.
 - [ ] Design fixture views.
 - [ ] Investigate permitted team-management operations.
 
