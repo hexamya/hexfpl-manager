@@ -109,7 +109,7 @@ def mock_test():
     print("PASS: actual PR login_v2 executed against seven mocked requests; PKCE and API header verified.")
     print("NOTE: mock success does not validate current Premier League server behavior.")
 
-def guarded_session():
+def guarded_session(trace=False):
     import requests
     class GuardedSession(requests.Session):
         @staticmethod
@@ -120,7 +120,55 @@ def guarded_session():
         def request(self, method, url, **kwargs):
             self.check(url)
             kwargs.setdefault("timeout", 25)
-            return super().request(method, url, **kwargs)
+            response = super().request(method, url, **kwargs)
+            if trace:
+                path = urlparse(url).path
+                if path == "/as/authorize":
+                    phase = "authorize"
+                elif path.endswith("/start"):
+                    phase = "davinci-start"
+                elif path.endswith("/customHTMLTemplate"):
+                    phase = "davinci-interaction"
+                elif path == "/as/resume":
+                    phase = "resume"
+                elif path == "/as/token":
+                    phase = "token-exchange"
+                elif path == "/api/me/":
+                    phase = "me"
+                elif path.startswith("/api/my-team/"):
+                    phase = "my-team"
+                else:
+                    phase = "other"
+                print(f"TRACE {phase}: HTTP {response.status_code}", flush=True)
+                try:
+                    body = response.json()
+                except ValueError:
+                    body = None
+                known = ("id", "interactionId", "interactionToken", "dvResponse",
+                         "access_token", "refresh_token", "expires_in", "error",
+                         "error_description", "message", "code", "nextEvent",
+                         "challenge", "challengeStatus", "screen", "status")
+                if isinstance(body, dict):
+                    present = ", ".join(key for key in known if key in body)
+                    print("  Known fields:", present or "(none)", flush=True)
+                    if any(key in body for key in ("challenge", "challengeStatus")):
+                        print("  Challenge indicator present; stop.", flush=True)
+                        raise RuntimeError("Challenge indicator")
+                    if "error" in body:
+                        allowed = {"invalid_grant", "invalid_client", "invalid_request",
+                                   "access_denied", "login_required", "interaction_required",
+                                   "unauthorized_client", "temporarily_unavailable"}
+                        error = body["error"]
+                        if isinstance(error, str) and error in allowed:
+                            print("  OAuth error:", error, flush=True)
+                else:
+                    print("  Response: non-object JSON or non-JSON", flush=True)
+                if phase == "resume":
+                    target = response.headers.get("Location")
+                    print("  Redirect header:", "present" if target else "absent", flush=True)
+                if response.status_code >= 400:
+                    raise RuntimeError("HTTP error; stop")
+            return response
         def get_redirect_target(self, response):
             target = super().get_redirect_target(response)
             if target:
@@ -159,9 +207,16 @@ def live_login():
     password = getpass.getpass("Your FPL password (hidden): ")
     if not email or not password:
         raise RuntimeError("Empty credentials")
-    with guarded_session() as session:
+    with guarded_session(trace=True) as session:
         client, _ = extracted(lambda: session)
-        asyncio.run(client.login_v2(email, password))
+        try:
+            asyncio.run(client.login_v2(email, password))
+        except KeyError as exc:
+            allowed = {"id", "interactionId", "interactionToken", "dvResponse", "Location", "access_token"}
+            key = exc.args[0] if exc.args else None
+            if isinstance(key, str) and key in allowed:
+                print("Missing expected field:", key, flush=True)
+            raise
         read_only_probe(session, client.access_token)
 
 def live_token():
