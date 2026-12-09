@@ -32,6 +32,8 @@ def confirmed_chip(data, chip, number, gameweek):
     if len(matched)!=1:
         return False
     row=matched[0]
+    if row.get("is_pending") is True:
+        return False
     return row.get("status_for_entry")=="active" or (
         row.get("status_for_entry")=="played" and isinstance(row.get("played_by_entry"),list)
         and gameweek in row["played_by_entry"])

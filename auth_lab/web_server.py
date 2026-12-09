@@ -65,6 +65,12 @@ def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False
     saver = LineupSaver(client, enabled=enable_save, enable_chips=enable_chips, enable_active_transfer=enable_active_transfer and enable_chips)
     transfer_saver = TransferSaver(client, enabled=enable_transfers, allow_paid=allow_paid, enable_active_transfer=enable_active_transfer and enable_chips)
     chip_saver = ChipSaver(client, enabled=enable_chips)
+    savers = (saver, transfer_saver, chip_saver)
+    write_blocked = False
+
+    def clear_reviews():
+        for item in savers:
+            item.pending = None
 
     @app.middleware("http")
     async def headers(request, call_next):
@@ -80,14 +86,21 @@ def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False
         )
         return response
 
-    def read(method, supplied):
+    def read(method, supplied, review=False, write=False):
+        nonlocal write_blocked
         if not supplied or not secrets.compare_digest(supplied.encode(), key.encode()):
             raise HTTPException(401, "Dashboard key required")
         # A single lock protects the requests session and refresh-token rotation.
         with lock:
+            if write_blocked and (review or write):
+                raise HTTPException(409, 'Writes blocked after an uncertain result. Check official FPL before restarting the server.')
+            if review:
+                clear_reviews()
             try:
                 return method()
             except SaveUnknown as exc:
+                write_blocked = True
+                clear_reviews()
                 raise HTTPException(409, str(exc)) from None
             except LineupError as exc:
                 raise HTTPException(400, str(exc)) from None
@@ -96,7 +109,13 @@ def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False
             except APIError:
                 raise HTTPException(502, "FPL API response unavailable") from None
             except Exception:
+                if write:
+                    write_blocked = True
+                    raise HTTPException(409, "Write outcome uncertain. Check official FPL before restarting.") from None
                 raise HTTPException(502, "Unable to load FPL data") from None
+            finally:
+                if write:
+                    clear_reviews()
 
     @app.get("/api/dashboard")
     def dashboard(x_hexfpl_ui_key: str = Header(default="")):
@@ -119,36 +138,36 @@ def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False
         if body.chip is not None and body.expected_active is not None:
             raise HTTPException(400, "Cannot combine chip actions")
         if body.chip is not None:
-            return read(lambda: chip_saver.review("transfer", body.chip, {"baseline":body.baseline, "moves":[m.model_dump() for m in body.moves]}), x_hexfpl_ui_key)
+            return read(lambda: chip_saver.review("transfer", body.chip, {"baseline":body.baseline, "moves":[m.model_dump() for m in body.moves]}), x_hexfpl_ui_key, review=True)
         return read(lambda: transfer_saver.review(body.baseline,
-                                 [m.model_dump() for m in body.moves], body.expected_active), x_hexfpl_ui_key)
+                                 [m.model_dump() for m in body.moves], body.expected_active), x_hexfpl_ui_key, review=True)
 
     @app.post("/api/market/save")
     def transfer_save(body: TransferSaveRequest, x_hexfpl_ui_key: str = Header(default="")):
         if not enable_transfers:
             raise HTTPException(403, "Transfer saving disabled")
-        return read(lambda: transfer_saver.save(body.ticket, body.confirmed, body.expected_hit, body.expected_active), x_hexfpl_ui_key)
+        return read(lambda: transfer_saver.save(body.ticket, body.confirmed, body.expected_hit, body.expected_active), x_hexfpl_ui_key, write=True)
 
     @app.post("/api/lineup/preview")
     def lineup_preview(body: PreviewRequest, x_hexfpl_ui_key: str = Header(default="")):
         if body.chip is not None and (body.cancel_chip or body.expected_active is not None):
             raise HTTPException(400, "Cannot combine chip actions")
         if body.chip is not None:
-            return read(lambda: chip_saver.review("lineup", body.chip, {"original":body.original.model_dump(), "draft":body.draft.model_dump()}), x_hexfpl_ui_key)
+            return read(lambda: chip_saver.review("lineup", body.chip, {"original":body.original.model_dump(), "draft":body.draft.model_dump()}), x_hexfpl_ui_key, review=True)
         return read(lambda: saver.review(body.original.model_dump(), body.draft.model_dump(), body.expected_active, body.cancel_chip),
-                    x_hexfpl_ui_key)
+                    x_hexfpl_ui_key, review=True)
 
     @app.post("/api/lineup/save")
     def lineup_save(body: LineupSaveRequest, x_hexfpl_ui_key: str = Header(default="")):
         if not enable_save:
             raise HTTPException(403, "Lineup saving disabled")
-        return read(lambda: saver.save(body.ticket, body.confirmed, body.expected_active, body.cancel_chip), x_hexfpl_ui_key)
+        return read(lambda: saver.save(body.ticket, body.confirmed, body.expected_active, body.cancel_chip), x_hexfpl_ui_key, write=True)
 
     @app.post("/api/chip/save")
     def chip_save(body: ChipSaveRequest, x_hexfpl_ui_key: str = Header(default="")):
         if not enable_chips:
             raise HTTPException(403, "Chip activation disabled")
-        return read(lambda: chip_saver.save(body.ticket, body.confirmed, body.expected_chip), x_hexfpl_ui_key)
+        return read(lambda: chip_saver.save(body.ticket, body.confirmed, body.expected_chip), x_hexfpl_ui_key, write=True)
 
     if (dist / "index.html").is_file():
         @app.get("/")

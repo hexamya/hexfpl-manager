@@ -40,3 +40,6 @@ User confirmed the opt-in lineup save worked; exact changes and detailed verific
 
 ## Milestone: transfer planner (2026-12-09)
 User confirmed the preview worked. Optional zero-estimated-hit transfer submission implemented, pending tests and live verification. No actual transfer attempted by the assistant.
+
+## Release candidate stabilization
+Added offline regression runner, API integration tests, single outstanding review across all mutations and process-wide write lockout on ambiguous write outcomes. Real transfers/chips are not used by these tests.

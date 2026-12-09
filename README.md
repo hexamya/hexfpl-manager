@@ -62,3 +62,7 @@ Run `python auth_lab/fpl_client.py` for the synthetic test. Resume the saved ses
 ## Web MVP
 
 Private, single-user FastAPI + React dashboard. Follow [web setup](auth_lab/WEB.md). Preview by default; optional confirmed lineup save.
+
+## Offline checks
+
+Run `python auth_lab/run_checks.py` and `npm --prefix web run build`. The 0.1.0 release candidate remains experimental until regression checks and live validation are complete. See the Actions tab for results.
