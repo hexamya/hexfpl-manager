@@ -157,9 +157,12 @@ def mock():
 
 
 def command_loop(manager, read_only_probe):
+    from fpl_client import FPLClient, APIError, show_dashboard
+    import json
+    client = FPLClient(manager)
     manager.status()
     read_only_probe(manager.http, manager.access_token())
-    print("Commands: team (auto-refresh if needed), status, refresh (one live grant), quit")
+    print("Commands: dashboard, history, transfers, team, status, refresh, quit")
     print("Encrypted refresh grant retained on exit." if manager.vault
           else "Refresh may rotate the token. No session survives process exit.")
     while True:
@@ -173,6 +176,14 @@ def command_loop(manager, read_only_probe):
             manager.status()
         elif command == "team":
             read_only_probe(manager.http, manager.access_token())
+        elif command in ("dashboard", "history", "transfers"):
+            try:
+                if command == "dashboard":
+                    show_dashboard(client.dashboard())
+                else:
+                    print(json.dumps(getattr(client, command)(), indent=2, ensure_ascii=False))
+            except APIError as exc:
+                print(str(exc))
         elif command == "refresh":
             if not manager.tokens or not manager.tokens.refresh or not manager.tokens.client_id:
                 print("Refresh unavailable.")
@@ -183,7 +194,7 @@ def command_loop(manager, read_only_probe):
             manager.refresh()
             read_only_probe(manager.http, manager.access_token())
         else:
-            print("Commands: team, status, refresh, quit")
+            print("Commands: dashboard, history, transfers, team, status, refresh, quit")
 
 
 def interactive(http, payload, client_id, read_only_probe, vault=None):

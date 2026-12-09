@@ -29,4 +29,6 @@ Choose a strong passphrase (at least 12 characters), confirm it, and complete of
 
 Enter the same passphrase. Resume decrypts the refresh grant and renews it once; no browser is required if accepted. Only the refresh token and original client ID are stored in an AES-256-GCM vault with scrypt-derived key at `~/.local/share/hexfpl-manager/session.enc`, outside the repository. The directory is private (0700), file 0600. A Linux file lock prevents concurrent use. The old vault is removed before each grant; a rejected or ambiguous refresh or crash can require a new login. No password, access token or vault passphrase persists. This protects the file at rest, not a compromised running environment. Prefer a trusted local environment. The session is not portable across new Codespaces unless separately transferred; no transfer is implemented.
 
-`python auth_lab/persistent_session.py forget` deletes the local vault after confirmation, not the provider-side session. No token or passphrase should be shared. Persistent live testing is pending.
+`python auth_lab/persistent_session.py forget` deletes the local vault after confirmation, not the provider-side session. No token or passphrase should be shared. The user subsequently confirmed persistent recovery succeeded; detailed logs were not supplied.
+
+The session prompt also supports `dashboard`, `history`, and `transfers`; see API_CLIENT.md.

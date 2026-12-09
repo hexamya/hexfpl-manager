@@ -32,10 +32,10 @@ Optional read-only live probes are described in [auth_lab/README.md](auth_lab/RE
 
 - [x] Verify interactive browser sign-in and read-only squad access.
 - [x] Verify live refresh and rotation.
-- [ ] Verify secure persistent session storage across restarts.
+- [x] Verify persistent session recovery (user-reported).
 - [ ] Validate direct login against the current FPL service.
 - [ ] Verify approved third-party authorization options and relevant terms.
-- [ ] Build a secure, testable auth and API client.
+- [ ] Validate the initial read-only API client against live responses.
 - [ ] Design squad and fixture views.
 - [ ] Investigate permitted team-management operations.
 
@@ -44,3 +44,7 @@ FPL is not officially affiliated with this project. See LICENSE for this project
 ## Session experiment
 
 See [session lab](auth_lab/SESSION.md) for the in-memory and optional encrypted persistent session experiments.
+
+## Read-only API client
+
+Run `python auth_lab/fpl_client.py` for the synthetic test. Resume the saved session and enter `dashboard`, `history`, or `transfers`. See [API client notes](auth_lab/API_CLIENT.md). No team mutation.

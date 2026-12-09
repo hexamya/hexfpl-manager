@@ -21,4 +21,7 @@ User-reported Codespaces run after the desktop build fix: official token respons
 
 
 ## Milestone: live refresh (2026-12-09)
-User-reported session run: initial access lifetime 3599 seconds; refresh token and original client ID present. Explicit live refresh returned HTTP 200 with rotation; /me/ and /my-team/ returned HTTP 200 and 15 picks after refresh. No token values recorded. Refresh lifetime and persistence across restarts remain unverified.
+User-reported session run: initial access lifetime 3599 seconds; refresh token and original client ID present. Explicit live refresh returned HTTP 200 with rotation; /me/ and /my-team/ returned HTTP 200 and 15 picks after refresh. No token values recorded. Refresh lifetime remains unverified.
+
+## Milestone: persistent session recovery (2026-12-09)
+User confirmed the persistent session test succeeded. Detailed terminal output was not supplied; no independent audit or test across different Codespaces was performed.
