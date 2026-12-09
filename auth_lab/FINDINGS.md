@@ -16,4 +16,6 @@ Do not submit fabricated SDK signals, skip the risk step or repeatedly attempt a
 - https://docs.pingidentity.com/pingone/threat_protection_using_pingone_protect/p1_protect_best_practices.html
 - https://developer.pingidentity.com/pingone-api/auth/davinci-flow-executions/pingone-initiated-flows/json-responses/index.html
 
-No successful live authentication has been demonstrated. Mock tests do not establish live compatibility.
+## Milestone: successful interactive login (2026-12-09)
+User-reported Codespaces run after the desktop build fix: official token response observed; GET /me/ HTTP 200; authenticated entry present; GET /my-team/ HTTP 200; 15 picks; PASS. This validates browser-assisted sign-in and read-only access for that run, not direct credential login or token refresh. No account identifiers or tokens recorded.
+

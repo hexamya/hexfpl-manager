@@ -187,7 +187,7 @@ async def login(headed=False):
             result.clear()
             await browser.close()
 
-async def manual_login():
+async def manual_login(keep_session=False):
     """Let the user complete ordinary sign-in in a visible browser."""
     from playwright.async_api import async_playwright, TimeoutError as PlaywrightTimeout
     result = {}
@@ -203,9 +203,18 @@ async def manual_login():
                         or response.request.method != "POST" or response.status != 200):
                     return
                 try:
-                    token = (await response.json()).get("access_token")
+                    if ready.is_set():
+                        return
+                    payload = await response.json()
+                    token = payload.get("access_token")
                     if isinstance(token, str) and token:
                         result["access_token"] = token
+                        if keep_session:
+                            from session_manager import observed_client
+                            result["payload"] = {k: payload[k] for k in
+                                                 ("access_token", "refresh_token", "expires_in")
+                                                 if k in payload}
+                            result["client_id"] = observed_client(response.request.post_data)
                         ready.set()
                 except Exception:
                     pass
@@ -228,8 +237,18 @@ async def manual_login():
                 print("STOP: sign-in did not return a token.")
                 return False
             print("Official token response observed.")
-            with guarded_session() as session:
-                read_only_probe(session, result.pop("access_token"))
+            if keep_session:
+                from session_manager import interactive
+                # Close the browser before refreshing so it cannot race token rotation.
+                await browser.close()
+                payload = result.pop("payload")
+                client_id = result.pop("client_id")
+                result.clear()
+                with guarded_session() as session:
+                    interactive(session, payload, client_id, read_only_probe)
+            else:
+                with guarded_session() as session:
+                    read_only_probe(session, result.pop("access_token"))
             return True
         finally:
             result.clear()
@@ -246,14 +265,14 @@ def mock():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["mock", "login", "manual"])
+    parser.add_argument("command", choices=["mock", "login", "manual", "session"])
     parser.add_argument("--headed", action="store_true", help="Visible browser on a local graphical desktop")
     args = parser.parse_args()
     try:
         if args.command == "mock":
             mock()
-        elif args.command == "manual":
-            if not asyncio.run(manual_login()):
+        elif args.command in ("manual", "session"):
+            if not asyncio.run(manual_login(keep_session=args.command == "session")):
                 sys.exit(1)
         elif not asyncio.run(login(args.headed)):
             sys.exit(1)
