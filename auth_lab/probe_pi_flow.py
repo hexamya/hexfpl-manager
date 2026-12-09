@@ -5,6 +5,7 @@ Does not imply authorization to build a third-party OAuth client.
 """
 import argparse
 import getpass
+import re
 import base64
 import hashlib
 import secrets
@@ -56,12 +57,23 @@ def form_details(body):
     safe_keys = {"username", "email", "password", "SIGNON", "REGISTER", "TROUBLE",
                  "NEXT", "CONTINUE", "otp", "passcode", "captcha"}
     typed = []
+    print("Form category:", form.get("category") if form.get("category") in ("CUSTOM_HTML", "CUSTOM_FORM", "FORM") else "other")
     for f in fields:
         if not isinstance(f, dict):
             return None
         typ, key = f.get("type"), f.get("key")
         print("  Field:", typ if isinstance(typ, str) and typ in safe_types else "other",
               "/", key if isinstance(key, str) and key in safe_keys else "other")
+        # Field names are schema metadata; never print values, labels or scripts.
+        if isinstance(key, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,39}", key):
+            print("  Schema key:", key)
+        else:
+            print("  Schema key: absent or redacted")
+        security_words = ("challenge", "captcha", "recaptcha", "arkose", "turnstile",
+                          "fingerprint", "device", "risk", "otp", "mfa", "verification")
+        metadata = " ".join(str(f.get(k, "")) for k in ("key", "type", "label")).lower()
+        if any(word in metadata for word in security_words):
+            print("  Security-related field indicator: yes")
         typed.append((typ, key))
     users = [k for t,k in typed if t in ("TEXT", "EMAIL") and k in ("username", "email")]
     passwords = [k for t,k in typed if t == "PASSWORD" and k == "password"]
