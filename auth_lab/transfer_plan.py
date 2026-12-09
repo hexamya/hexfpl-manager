@@ -71,7 +71,7 @@ def plan(data, baseline, moves):
     ordinary = isinstance(chips,list) and bool(chips) and all(
         isinstance(c,dict) and c.get("status_for_entry") in ("available","played","unavailable") for c in chips)
     hit = free = total_hit = prior_hit = None
-    if ordinary and all(valid_int(x) for x in (limit,made,cost)):
+    if ordinary and all(valid_int(x) for x in (limit,made,cost)) and cost == 4:
         free = max(0, limit-made)
         hit = max(0,len(moves)-free)*cost
         prior_hit = max(0,made-limit)*cost
