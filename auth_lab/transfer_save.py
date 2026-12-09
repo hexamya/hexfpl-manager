@@ -7,10 +7,11 @@ from lineup_save import SaveUnknown, event_guard
 from transfer_plan import plan, fingerprint
 
 class TransferSaver:
-    def __init__(self, client, enabled=False, clock=monotonic):
+    def __init__(self, client, enabled=False, clock=monotonic, allow_paid=False):
         self.client = client
         self.enabled = enabled
         self.clock = clock
+        self.allow_paid = allow_paid
         self.pending = None
 
     def review(self, baseline, moves):
@@ -23,10 +24,8 @@ class TransferSaver:
             guard = event_guard(data)
             if result["additional_hit_estimate"] is None:
                 raise LineupError("Transfer cost unavailable; use the official site.")
-            # The unofficial API cannot guarantee a maximum hit atomically.
-            # First live implementation deliberately permits zero estimated hits only.
-            if result["additional_hit_estimate"] != 0:
-                raise LineupError("Paid transfers are disabled in this version. Use the official site.")
+            if result["additional_hit_estimate"] != 0 and not self.allow_paid:
+                raise LineupError("Paid transfers require the separate paid-transfer startup flag.")
             if data["transfers"].get("status") != "cost":
                 raise LineupError("Ordinary transfer status not confirmed; use the official site.")
         except LineupError as exc:
@@ -36,7 +35,7 @@ class TransferSaver:
                         deepcopy(moves), deepcopy(result))
         return {**result, "ticket": ticket}
 
-    def save(self, ticket, confirmed):
+    def save(self, ticket, confirmed, expected_hit=0):
         if not self.enabled or confirmed is not True:
             raise LineupError("Explicit confirmation and transfer write mode are required.")
         pending = self.pending
@@ -44,13 +43,15 @@ class TransferSaver:
             raise LineupError("Review expired or missing. Review again.")
         self.pending = None
         _, expires, entry, guard, baseline, moves, reviewed = pending
+        if type(expected_hit) is not int or expected_hit != reviewed["additional_hit_estimate"]:
+            raise LineupError("Confirmed points cost does not match the reviewed quote.")
         if self.clock() >= expires:
             raise LineupError("Review expired. Review again.")
         current_entry, data = self.client.fresh_transfer_context()
         if current_entry != entry or event_guard(data) != guard:
             raise LineupError("Account, gameweek or chip state changed.")
         fresh = plan(data, baseline, moves)
-        if fresh != reviewed or fresh["additional_hit_estimate"] != 0 or data["transfers"].get("status") != "cost":
+        if fresh != reviewed or (fresh["additional_hit_estimate"] != 0 and not self.allow_paid) or data["transfers"].get("status") != "cost":
             raise LineupError("Transfer quote changed. Review again.")
         old_ids = {p["element"] for p in data["picks"]}
         expected = (old_ids - {m["out_id"] for m in moves}) | {m["in_id"] for m in moves}
@@ -63,12 +64,17 @@ class TransferSaver:
             if (check_entry != entry or event_guard(check) != guard
                 or {p["element"] for p in check["picks"]} != expected
                 or check["transfers"]["bank"] != fresh["bank_after"]
-                or check["transfers"]["made"] != data["transfers"]["made"] + len(moves)):
+                or check["transfers"]["made"] != data["transfers"]["made"] + len(moves)
+                or check["transfers"].get("limit") != data["transfers"]["limit"]
+                or check["transfers"].get("cost_per_extra_transfer") != data["transfers"]["cost_per_extra_transfer"]
+                or check["transfers"].get("status") != "cost"):
                 raise SaveUnknown()
         except Exception:
             raise SaveUnknown("Transfer outcome not verified. Check the official team before doing anything else; do not retry blindly.") from None
         return {"status":"transfers_verified","gameweek":guard[0],
-                "count":len(moves),"bank_after":fresh["bank_after"]}
+                "count":len(moves),"bank_after":fresh["bank_after"],
+                "additional_hit_estimate":fresh["additional_hit_estimate"],
+                "total_hit_estimate":fresh["total_hit_estimate"]}
 
 def mock():
     from lineup import fixture
@@ -94,7 +100,7 @@ def mock():
             self.data["picks"] = [p for p in self.data["picks"] if p["element"]!=5] + [
                 {**self.data["players"][0],"selling_price":65}]
             self.data["transfers"]["bank"] = 5
-            self.data["transfers"]["made"] = 1
+            self.data["transfers"]["made"] += 1
 
     c=Fake()
     moves=[{"out_id":5,"in_id":99,"expected_price":65}]
@@ -132,6 +138,22 @@ def mock():
     assert "save_blocked" in TransferSaver(c,True).review(fingerprint(c.data),moves)
     assert c.writes==0
     c=Fake()
+    c.data["transfers"]["made"]=2
+    s=TransferSaver(c,True,allow_paid=True)
+    result=s.review(fingerprint(c.data),moves)
+    assert result["additional_hit_estimate"] == 4 and result["total_hit_estimate"] == 4
+    try:
+        s.save(result["ticket"],True,expected_hit=0)
+    except LineupError:
+        pass
+    else:
+        raise AssertionError("Wrong points acknowledgement accepted")
+    assert c.writes==0
+    result=s.review(fingerprint(c.data),moves)
+    saved=s.save(result["ticket"],True,expected_hit=4)
+    assert saved["status"]=="transfers_verified" and saved["additional_hit_estimate"]==4
+    assert c.writes==1
+    c=Fake()
     s=TransferSaver(c,True)
     ticket=s.review(fingerprint(c.data),moves)["ticket"]
     def ambiguous(*args):
@@ -145,7 +167,7 @@ def mock():
     else:
         raise AssertionError("Ambiguous write accepted")
     assert c.writes==1 and s.pending is None
-    print("PASS: disabled default, explicit confirmation, changed price, free-only limit, one-shot save, read-back, replay and ambiguous failure")
+    print("PASS: disabled default, explicit confirmation, changed price, paid opt-in and exact points acknowledgement, one-shot save, read-back, replay and ambiguous failure")
 
 if __name__ == "__main__":
     mock()

@@ -33,6 +33,9 @@ class SaveRequest(BaseModel):
     ticket: str = Field(min_length=16, max_length=128)
     confirmed: StrictBool
 
+class TransferSaveRequest(SaveRequest):
+    expected_hit: StrictInt = Field(ge=0)
+
 class TransferMove(BaseModel):
     out_id: StrictInt
     in_id: StrictInt
@@ -42,11 +45,11 @@ class TransferPreview(BaseModel):
     baseline: str = Field(min_length=64, max_length=64)
     moves: list[TransferMove] = Field(min_length=1, max_length=15)
 
-def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False):
+def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False, allow_paid=False):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     lock = Lock()
     saver = LineupSaver(client, enabled=enable_save)
-    transfer_saver = TransferSaver(client, enabled=enable_transfers)
+    transfer_saver = TransferSaver(client, enabled=enable_transfers, allow_paid=allow_paid)
 
     @app.middleware("http")
     async def headers(request, call_next):
@@ -102,10 +105,10 @@ def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False
                                  [m.model_dump() for m in body.moves]), x_hexfpl_ui_key)
 
     @app.post("/api/market/save")
-    def transfer_save(body: SaveRequest, x_hexfpl_ui_key: str = Header(default="")):
+    def transfer_save(body: TransferSaveRequest, x_hexfpl_ui_key: str = Header(default="")):
         if not enable_transfers:
             raise HTTPException(403, "Transfer saving disabled")
-        return read(lambda: transfer_saver.save(body.ticket, body.confirmed), x_hexfpl_ui_key)
+        return read(lambda: transfer_saver.save(body.ticket, body.confirmed, body.expected_hit), x_hexfpl_ui_key)
 
     @app.post("/api/lineup/preview")
     def lineup_preview(body: PreviewRequest, x_hexfpl_ui_key: str = Header(default="")):
@@ -127,7 +130,7 @@ def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False
     return app
 
 
-def run(port, enable_save=False, enable_transfers=False):
+def run(port, enable_save=False, enable_transfers=False, allow_paid=False):
     from lab import guarded_session
     from persistent_session import ask_vault
     if not (DIST / "index.html").is_file():
@@ -138,8 +141,8 @@ def run(port, enable_save=False, enable_transfers=False):
         try:
             manager.refresh()
             key = secrets.token_urlsafe(24)
-            app = create_app(FPLClient(manager), key, enable_save=enable_save, enable_transfers=enable_transfers)
-            print('Free-transfer saving enabled.' if enable_transfers else 'Transfer preview only.')
+            app = create_app(FPLClient(manager), key, enable_save=enable_save, enable_transfers=enable_transfers, allow_paid=allow_paid)
+            print('Paid-transfer saving enabled.' if enable_transfers and allow_paid else 'Free-transfer saving enabled.' if enable_transfers else 'Transfer preview only.')
             print("Lineup saving enabled." if enable_save else "Preview-only mode.")
             print("Private dashboard: http://127.0.0.1:" + str(port), flush=True)
             print("Temporary dashboard key (enter in browser, never share): " + key, flush=True)
@@ -181,7 +184,7 @@ def mock():
         body["draft"] = {**selection, "captain": 12}
         assert http.post("/api/lineup/preview", json=body, headers=headers).status_code == 400
         assert http.post("/api/lineup/save", json={"ticket":"a"*32,"confirmed":True}, headers=headers).status_code == 403
-        assert http.post("/api/market/save", json={"ticket":"a"*32,"confirmed":True}, headers=headers).status_code == 403
+        assert http.post("/api/market/save", json={"ticket":"a"*32,"confirmed":True,"expected_hit":0}, headers=headers).status_code == 403
     print("PASS: dashboard access key, preview and disabled-by-default saves")
 
 
@@ -191,9 +194,12 @@ if __name__ == "__main__":
     parser.add_argument("--mock", action="store_true")
     parser.add_argument("--enable-lineup-save", action="store_true")
     parser.add_argument("--enable-transfer-save", action="store_true")
+    parser.add_argument("--enable-paid-transfers", action="store_true")
     args = parser.parse_args()
+    if args.enable_paid_transfers and not args.enable_transfer_save:
+        parser.error("--enable-paid-transfers requires --enable-transfer-save")
     try:
-        mock() if args.mock else run(args.port, args.enable_lineup_save, args.enable_transfer_save)
+        mock() if args.mock else run(args.port, args.enable_lineup_save, args.enable_transfer_save, args.enable_paid_transfers)
     except Exception as exc:
         print("FAIL:", type(exc).__name__, file=sys.stderr)
         sys.exit(1)

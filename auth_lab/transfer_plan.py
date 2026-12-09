@@ -70,10 +70,12 @@ def plan(data, baseline, moves):
     chips = data.get("chips")
     ordinary = isinstance(chips,list) and bool(chips) and all(
         isinstance(c,dict) and c.get("status_for_entry") in ("available","played","unavailable") for c in chips)
-    hit = free = None
+    hit = free = total_hit = prior_hit = None
     if ordinary and all(valid_int(x) for x in (limit,made,cost)):
         free = max(0, limit-made)
         hit = max(0,len(moves)-free)*cost
+        prior_hit = max(0,made-limit)*cost
+        total_hit = prior_hit + hit
     event = data.get("lineup_event") or {}
     deadline_open = False
     try:
@@ -83,7 +85,8 @@ def plan(data, baseline, moves):
         pass
     return {"status":"preview_only","moves":rows,"gameweek":event.get("id"),
             "bank_before":bank,"bank_after":remaining,"sold":sold,"bought":bought,
-            "free_before":free,"additional_hit_estimate":hit,"deadline_open":deadline_open,
+            "free_before":free,"additional_hit_estimate":hit,"prior_hit_estimate":prior_hit,
+            "total_hit_estimate":total_hit,"deadline_open":deadline_open,
             "ordinary_chip_state":ordinary}
 
 def mock():
