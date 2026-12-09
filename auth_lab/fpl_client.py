@@ -244,7 +244,7 @@ def mock():
                 "me/": {"player": {"entry": 42, "email": "not-exported"}},
                 "my-team/42/": {"picks": [{"element": 10, "position": 1, "is_captain": True,
                                            "purchase_price": 85, "selling_price": 86}],
-                                "transfers": {"bank": 15, "value": 1005, "limit": 2, "made": 1, "cost": 4},
+                                "transfers": {"bank": 15, "value": 1005, "limit": 2, "made": 1, "cost": 0, "status": "cost"},
                                 "chips": [{"name": "wildcard", "status_for_entry": "available"}]},
                 "entry/42/": {"name": "Mock team", "summary_overall_points": 999, "summary_overall_rank": 100},
                 "bootstrap-static/": {"elements": [{"id": 10, "web_name": "Mock player", "team": 1,
@@ -268,6 +268,7 @@ def mock():
     assert data["picks"][0]["selling_price"] == 86
     assert data["transfers"]["remaining_free_estimate"] == 1
     assert data["transfers"]["cost_per_extra_transfer"] == 4
+    assert data["transfers"]["reported_transfer_cost"] == 0
     assert "not-exported" not in str(data)
     assert client.history()["current"][0]["points"] == 60
     assert client.transfers()[0]["player_in"] == "Mock player"
