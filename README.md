@@ -74,3 +74,6 @@ If the FPL vault is missing or refresh fails, Telegram mode can show a connectio
 
 ## Personal VPS deployment
 Prepare an owner-only Telegram Mini App with `python3 deploy/setup_personal.py`. See [deployment and encrypted vault migration](deploy/README.md). No Codespace needed during routine use; provider-approved account access remains a prerequisite.
+
+## Android authentication lab
+Native browser-first prototype with a disabled-until-approved AppAuth connection flow. [Android build and limitations](android/README.md). Browser sign-in is not native account linking.

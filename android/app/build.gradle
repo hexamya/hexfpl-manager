@@ -1,0 +1,19 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'io.github.hexamya.hexfpl.authlab'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'io.github.hexamya.hexfpl.authlab'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '0.1-auth-lab'
+        manifestPlaceholders = [appAuthRedirectScheme: 'io.github.hexamya.hexfpl.authlab']
+    }
+    buildTypes { release { minifyEnabled false } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies {
+    implementation 'androidx.browser:browser:1.8.0'
+    implementation 'net.openid:appauth:0.11.1'
+}
