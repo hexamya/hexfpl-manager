@@ -15,4 +15,18 @@ At the session prompt:
 - refresh: one explicitly confirmed live refresh and read-only probe. Type YES to acknowledge rotation.
 - quit: discards the session.
 
-A failed or ambiguous refresh discards the local session rather than retrying a potentially rotated token. Persistent encrypted storage is intentionally deferred until the live refresh behavior is confirmed. No secrets are written to disk or printed by this lab. Use only your own authorized account and a trusted private desktop. No security verification is bypassed. The mock test and live refresh must still be run.
+A failed or ambiguous refresh discards the local session rather than retrying a potentially rotated token. The original in-memory mode does not persist secrets; the optional persistent mode below stores an encrypted refresh grant. Use only your own authorized account and a trusted private desktop. No security verification is bypassed. The in-memory mock and live refresh passed in a user-reported run.
+
+## Persistent session experiment (Linux/Codespaces)
+
+    python -m pip install -r auth_lab/requirements-browser.txt
+    python auth_lab/persistent_session.py mock
+    python auth_lab/browser_login.py persist
+
+Choose a strong passphrase (at least 12 characters), confirm it, and complete official sign-in. Enter `quit`, then run:
+
+    python auth_lab/persistent_session.py resume
+
+Enter the same passphrase. Resume decrypts the refresh grant and renews it once; no browser is required if accepted. Only the refresh token and original client ID are stored in an AES-256-GCM vault with scrypt-derived key at `~/.local/share/hexfpl-manager/session.enc`, outside the repository. The directory is private (0700), file 0600. A Linux file lock prevents concurrent use. The old vault is removed before each grant; a rejected or ambiguous refresh or crash can require a new login. No password, access token or vault passphrase persists. This protects the file at rest, not a compromised running environment. Prefer a trusted local environment. The session is not portable across new Codespaces unless separately transferred; no transfer is implemented.
+
+`python auth_lab/persistent_session.py forget` deletes the local vault after confirmation, not the provider-side session. No token or passphrase should be shared. Persistent live testing is pending.

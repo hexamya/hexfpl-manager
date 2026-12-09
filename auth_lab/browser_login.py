@@ -187,7 +187,7 @@ async def login(headed=False):
             result.clear()
             await browser.close()
 
-async def manual_login(keep_session=False):
+async def manual_login(keep_session=False, vault=None):
     """Let the user complete ordinary sign-in in a visible browser."""
     from playwright.async_api import async_playwright, TimeoutError as PlaywrightTimeout
     result = {}
@@ -245,7 +245,7 @@ async def manual_login(keep_session=False):
                 client_id = result.pop("client_id")
                 result.clear()
                 with guarded_session() as session:
-                    interactive(session, payload, client_id, read_only_probe)
+                    interactive(session, payload, client_id, read_only_probe, vault=vault)
             else:
                 with guarded_session() as session:
                     read_only_probe(session, result.pop("access_token"))
@@ -265,12 +265,20 @@ def mock():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["mock", "login", "manual", "session"])
+    parser.add_argument("command", choices=["mock", "login", "manual", "session", "persist"])
     parser.add_argument("--headed", action="store_true", help="Visible browser on a local graphical desktop")
     args = parser.parse_args()
     try:
         if args.command == "mock":
             mock()
+        elif args.command == "persist":
+            from persistent_session import ask_vault, VaultError
+            vault = ask_vault(confirm=True)
+            with vault.locked():
+                if vault.file.exists():
+                    raise VaultError("Session exists; resume or forget first")
+                if not asyncio.run(manual_login(keep_session=True, vault=vault)):
+                    sys.exit(1)
         elif args.command in ("manual", "session"):
             if not asyncio.run(manual_login(keep_session=args.command == "session")):
                 sys.exit(1)
@@ -278,4 +286,6 @@ if __name__ == "__main__":
             sys.exit(1)
     except Exception as exc:
         print("FAIL:", type(exc).__name__, file=sys.stderr)
+        if type(exc).__name__ == "VaultError":
+            print(str(exc), file=sys.stderr)
         sys.exit(1)

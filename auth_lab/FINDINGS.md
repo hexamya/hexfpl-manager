@@ -7,7 +7,7 @@
 - The initial screen is consistent with PingOne Signals (Protect) SDK integration. The exact purpose of this particular field and the subsequent FPL policy are not verified.
 
 ## Decision
-Do not submit fabricated SDK signals, skip the risk step or repeatedly attempt a guessed login. Keep the probes as research evidence. Use the official FPL sign-in in a supported browser for personal use. For an integrated browser-assisted OAuth client, first verify provider support for a registered client and callback URI; do not assume the FPL SPA client permits arbitrary redirects. The refresh experiment remains independent and unverified against the live service.
+Do not submit fabricated SDK signals, skip the risk step or repeatedly attempt a guessed login. Keep the probes as research evidence. Use the official FPL sign-in in a supported browser for personal use. For an integrated browser-assisted OAuth client, first verify provider support for a registered client and callback URI; do not assume the FPL SPA client permits arbitrary redirects. The direct credential experiment remains unverified; browser-assisted session refresh has since succeeded.
 
 ## References
 - https://github.com/amosbastian/fpl/pull/135
@@ -17,5 +17,8 @@ Do not submit fabricated SDK signals, skip the risk step or repeatedly attempt a
 - https://developer.pingidentity.com/pingone-api/auth/davinci-flow-executions/pingone-initiated-flows/json-responses/index.html
 
 ## Milestone: successful interactive login (2026-12-09)
-User-reported Codespaces run after the desktop build fix: official token response observed; GET /me/ HTTP 200; authenticated entry present; GET /my-team/ HTTP 200; 15 picks; PASS. This validates browser-assisted sign-in and read-only access for that run, not direct credential login or token refresh. No account identifiers or tokens recorded.
+User-reported Codespaces run after the desktop build fix: official token response observed; GET /me/ HTTP 200; authenticated entry present; GET /my-team/ HTTP 200; 15 picks; PASS. This validates browser-assisted sign-in and read-only access for that run, not direct credential login. No account identifiers or tokens recorded.
 
+
+## Milestone: live refresh (2026-12-09)
+User-reported session run: initial access lifetime 3599 seconds; refresh token and original client ID present. Explicit live refresh returned HTTP 200 with rotation; /me/ and /my-team/ returned HTTP 200 and 15 picks after refresh. No token values recorded. Refresh lifetime and persistence across restarts remain unverified.

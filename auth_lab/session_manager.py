@@ -1,6 +1,6 @@
 """In-memory session management for a successful official browser sign-in.
 
-No credentials or tokens are written to disk. A failed or ambiguous refresh
+By default no tokens are written to disk; an optional encrypted vault stores only the refresh grant. A failed or ambiguous refresh
 invalidates this local session; do not retry a potentially rotated grant.
 """
 from dataclasses import dataclass, field
@@ -53,11 +53,12 @@ class TokenSet:
 
 
 class SessionManager:
-    def __init__(self, http, tokens, clock=monotonic, margin=30):
+    def __init__(self, http, tokens, clock=monotonic, margin=30, vault=None):
         self.http = http
         self.tokens = tokens
         self.clock = clock
         self.margin = margin
+        self.vault = vault
 
     def clear(self):
         self.tokens = None
@@ -86,6 +87,8 @@ class SessionManager:
         if old is None or not old.refresh or not old.client_id:
             raise LoginRequired("Refresh unavailable")
         try:
+            if self.vault is not None:
+                self.vault.invalidate()
             response = self.http.post(
                 TOKEN_URL,
                 data={"grant_type": "refresh_token", "client_id": old.client_id,
@@ -97,6 +100,8 @@ class SessionManager:
                 raise LoginRequired("Refresh rejected")
             self.tokens = TokenSet.from_response(response.json(), old.client_id,
                                                  self.clock, previous=old.refresh)
+            if self.vault is not None:
+                self.vault.save(self.tokens)
         except Exception:
             self.clear()
             raise LoginRequired("Refresh failed; sign in again") from None
@@ -151,36 +156,45 @@ def mock():
     print("PASS: expiry, automatic refresh, rotation, client binding and fail-closed behavior")
 
 
-def interactive(http, payload, client_id, read_only_probe):
-    manager = SessionManager(http, TokenSet.from_response(payload, client_id))
+def command_loop(manager, read_only_probe):
+    manager.status()
+    read_only_probe(manager.http, manager.access_token())
+    print("Commands: team (auto-refresh if needed), status, refresh (one live grant), quit")
+    print("Encrypted refresh grant retained on exit." if manager.vault
+          else "Refresh may rotate the token. No session survives process exit.")
+    while True:
+        try:
+            command = input("session> ").strip().lower()
+        except EOFError:
+            break
+        if command in ("quit", "exit"):
+            break
+        if command == "status":
+            manager.status()
+        elif command == "team":
+            read_only_probe(manager.http, manager.access_token())
+        elif command == "refresh":
+            if not manager.tokens or not manager.tokens.refresh or not manager.tokens.client_id:
+                print("Refresh unavailable.")
+                continue
+            if input("Refresh may rotate the token. Type YES: ") != "YES":
+                print("Cancelled.")
+                continue
+            manager.refresh()
+            read_only_probe(manager.http, manager.access_token())
+        else:
+            print("Commands: team, status, refresh, quit")
+
+
+def interactive(http, payload, client_id, read_only_probe, vault=None):
+    manager = SessionManager(http, TokenSet.from_response(payload, client_id), vault=vault)
     payload.clear()
     try:
-        manager.status()
-        read_only_probe(http, manager.access_token())
-        print("Commands: team (auto-refresh if needed), status, refresh (one live grant), quit")
-        print("Refresh may rotate the token. No session survives process exit.")
-        while True:
-            try:
-                command = input("session> ").strip().lower()
-            except EOFError:
-                break
-            if command in ("quit", "exit"):
-                break
-            if command == "status":
-                manager.status()
-            elif command == "team":
-                read_only_probe(http, manager.access_token())
-            elif command == "refresh":
-                if not manager.tokens or not manager.tokens.refresh or not manager.tokens.client_id:
-                    print("Refresh unavailable.")
-                    continue
-                if input("Refresh may rotate the token. Type YES: ") != "YES":
-                    print("Cancelled.")
-                    continue
-                manager.refresh()
-                read_only_probe(http, manager.access_token())
-            else:
-                print("Commands: team, status, refresh, quit")
+        if vault is not None:
+            read_only_probe(http, manager.access_token())
+            vault.save(manager.tokens)
+            print("Encrypted refresh grant saved.")
+        command_loop(manager, read_only_probe)
     finally:
         manager.clear()
 

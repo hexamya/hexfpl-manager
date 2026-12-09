@@ -6,7 +6,7 @@ Experimental foundation for an unofficial Fantasy Premier League companion app. 
 
 ## Phase 1: authentication experiments
 
-The initial direct login and refresh experiments remain unverified against the live service. Interactive browser login has succeeded in a user-reported Codespaces run.
+Interactive browser login and live refresh with rotation have succeeded in user-reported Codespaces runs. Direct credential login remains unverified.
 
 | Experiment | Reference | Purpose |
 |---|---|---|
@@ -31,7 +31,8 @@ Optional read-only live probes are described in [auth_lab/README.md](auth_lab/RE
 ## Roadmap
 
 - [x] Verify interactive browser sign-in and read-only squad access.
-- [ ] Verify live refresh and secure persistent session storage.
+- [x] Verify live refresh and rotation.
+- [ ] Verify secure persistent session storage across restarts.
 - [ ] Validate direct login against the current FPL service.
 - [ ] Verify approved third-party authorization options and relevant terms.
 - [ ] Build a secure, testable auth and API client.
@@ -42,4 +43,4 @@ FPL is not officially affiliated with this project. See LICENSE for this project
 
 ## Session experiment
 
-See [session lab](auth_lab/SESSION.md) for the in-memory session and refresh test. No account secrets are persisted.
+See [session lab](auth_lab/SESSION.md) for the in-memory and optional encrypted persistent session experiments.
