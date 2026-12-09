@@ -1,0 +1,123 @@
+"""Single-user, read-only web dashboard. Run on a trusted private desktop."""
+import argparse
+import secrets
+import sys
+from pathlib import Path
+from threading import Lock
+
+from fastapi import FastAPI, HTTPException, Header
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+import uvicorn
+
+from fpl_client import FPLClient, APIError
+from session_manager import SessionManager, LoginRequired
+
+DIST = Path(__file__).resolve().parent.parent / "web" / "dist"
+
+
+def create_app(client, key, dist=DIST):
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    lock = Lock()
+
+    @app.middleware("http")
+    async def headers(request, call_next):
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self'; style-src 'self'; "
+            "img-src 'self' data:; connect-src 'self'; object-src 'none'; "
+            "base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+        )
+        return response
+
+    def read(method, supplied):
+        if not supplied or not secrets.compare_digest(supplied.encode(), key.encode()):
+            raise HTTPException(401, "Dashboard key required")
+        # A single lock protects the requests session and refresh-token rotation.
+        with lock:
+            try:
+                return method()
+            except LoginRequired:
+                raise HTTPException(503, "Session expired; stop and sign in again") from None
+            except APIError:
+                raise HTTPException(502, "FPL API response unavailable") from None
+            except Exception:
+                raise HTTPException(502, "Unable to load FPL data") from None
+
+    @app.get("/api/dashboard")
+    def dashboard(x_hexfpl_ui_key: str = Header(default="")):
+        return read(client.dashboard, x_hexfpl_ui_key)
+
+    @app.get("/api/history")
+    def history(x_hexfpl_ui_key: str = Header(default="")):
+        return read(client.history, x_hexfpl_ui_key)
+
+    @app.get("/api/transfers")
+    def transfers(x_hexfpl_ui_key: str = Header(default="")):
+        return read(client.transfers, x_hexfpl_ui_key)
+
+    if (dist / "index.html").is_file():
+        @app.get("/")
+        def index():
+            return FileResponse(dist / "index.html")
+
+        app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
+    return app
+
+
+def run(port):
+    from lab import guarded_session
+    from persistent_session import ask_vault
+    if not (DIST / "index.html").is_file():
+        raise RuntimeError("Build the React frontend first")
+    vault = ask_vault()
+    with vault.locked(), guarded_session() as http:
+        manager = SessionManager(http, vault.load(), vault=vault)
+        try:
+            manager.refresh()
+            key = secrets.token_urlsafe(24)
+            app = create_app(FPLClient(manager), key)
+            print("Private dashboard: http://127.0.0.1:" + str(port), flush=True)
+            print("Temporary dashboard key (enter in browser, never share): " + key, flush=True)
+            print("Keep the forwarded port PRIVATE. Ctrl+C stops the dashboard.", flush=True)
+            uvicorn.run(app, host="127.0.0.1", port=port, access_log=False)
+        finally:
+            manager.clear()
+
+
+def mock():
+    from fastapi.testclient import TestClient
+    class Fake:
+        def dashboard(self):
+            return {"profile": {"name": "Demo"}, "picks": []}
+        def history(self):
+            return {"current": []}
+        def transfers(self):
+            return []
+    app = create_app(Fake(), "test-key")
+    with TestClient(app) as http:
+        assert http.get("/api/dashboard").status_code == 401
+        headers = {"X-HexFPL-UI-Key": "test-key"}
+        result = http.get("/api/dashboard", headers=headers)
+        assert result.status_code == 200 and result.json()["profile"]["name"] == "Demo"
+        assert result.headers["cache-control"] == "no-store"
+        assert http.get("/api/history", headers=headers).json() == {"current":[]}
+        assert http.get("/api/transfers", headers=headers).json() == []
+        assert http.post("/api/dashboard", headers=headers).status_code == 405
+    print("PASS: dashboard access key, no-store headers, read-only API routes")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--mock", action="store_true")
+    args = parser.parse_args()
+    try:
+        mock() if args.mock else run(args.port)
+    except Exception as exc:
+        print("FAIL:", type(exc).__name__, file=sys.stderr)
+        sys.exit(1)

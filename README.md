@@ -35,8 +35,10 @@ Optional read-only live probes are described in [auth_lab/README.md](auth_lab/RE
 - [x] Verify persistent session recovery (user-reported).
 - [ ] Validate direct login against the current FPL service.
 - [ ] Verify approved third-party authorization options and relevant terms.
-- [ ] Validate the initial read-only API client against live responses.
-- [ ] Design squad and fixture views.
+- [x] Validate live squad dashboard.
+- [ ] Validate live history and transfer endpoints.
+- [ ] Verify React squad dashboard in Codespaces.
+- [ ] Design fixture views.
 - [ ] Investigate permitted team-management operations.
 
 FPL is not officially affiliated with this project. See LICENSE for this project's code; referenced upstream projects retain their respective licenses.
@@ -48,3 +50,7 @@ See [session lab](auth_lab/SESSION.md) for the in-memory and optional encrypted 
 ## Read-only API client
 
 Run `python auth_lab/fpl_client.py` for the synthetic test. Resume the saved session and enter `dashboard`, `history`, or `transfers`. See [API client notes](auth_lab/API_CLIENT.md). No team mutation.
+
+## Web MVP
+
+Private, single-user FastAPI + React dashboard. Follow [web setup](auth_lab/WEB.md). Read only.

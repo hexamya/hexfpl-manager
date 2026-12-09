@@ -25,3 +25,6 @@ User-reported session run: initial access lifetime 3599 seconds; refresh token a
 
 ## Milestone: persistent session recovery (2026-12-09)
 User confirmed the persistent session test succeeded. Detailed terminal output was not supplied; no independent audit or test across different Codespaces was performed.
+
+## Milestone: live dashboard (2026-12-09)
+User-reported dashboard displayed a complete 15-player squad, captaincy, prices, bank, squad value, rank, points, transfer state and chip statuses. History and transfers have not been validated live. No team identifiers or squad contents retained here.
