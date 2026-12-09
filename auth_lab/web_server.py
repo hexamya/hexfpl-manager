@@ -9,6 +9,7 @@ from fastapi import FastAPI, HTTPException, Header
 from pydantic import BaseModel, Field, StrictInt, StrictBool
 from lineup import preview, LineupError
 from lineup_save import LineupSaver, SaveUnknown
+from transfer_plan import plan
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 import uvicorn
@@ -31,6 +32,15 @@ class PreviewRequest(BaseModel):
 class SaveRequest(BaseModel):
     ticket: str = Field(min_length=16, max_length=128)
     confirmed: StrictBool
+
+class TransferMove(BaseModel):
+    out_id: StrictInt
+    in_id: StrictInt
+    expected_price: StrictInt
+
+class TransferPreview(BaseModel):
+    baseline: str = Field(min_length=64, max_length=64)
+    moves: list[TransferMove] = Field(min_length=1, max_length=15)
 
 def create_app(client, key, dist=DIST, enable_save=False):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -80,6 +90,15 @@ def create_app(client, key, dist=DIST, enable_save=False):
     @app.get("/api/transfers")
     def transfers(x_hexfpl_ui_key: str = Header(default="")):
         return read(client.transfers, x_hexfpl_ui_key)
+
+    @app.get("/api/market")
+    def market(x_hexfpl_ui_key: str = Header(default="")):
+        return read(client.transfer_market, x_hexfpl_ui_key)
+
+    @app.post("/api/market/preview")
+    def transfer_preview(body: TransferPreview, x_hexfpl_ui_key: str = Header(default="")):
+        return read(lambda: plan(client.transfer_market(), body.baseline,
+                                 [m.model_dump() for m in body.moves]), x_hexfpl_ui_key)
 
     @app.post("/api/lineup/preview")
     def lineup_preview(body: PreviewRequest, x_hexfpl_ui_key: str = Header(default="")):
@@ -132,6 +151,8 @@ def mock():
             return {"current": []}
         def transfers(self):
             return []
+        def transfer_market(self):
+            return {"players": [], "picks": []}
     app = create_app(Fake(), "test-key")
     with TestClient(app) as http:
         assert http.get("/api/dashboard").status_code == 401
@@ -141,6 +162,8 @@ def mock():
         assert result.headers["cache-control"] == "no-store"
         assert http.get("/api/history", headers=headers).json() == {"current":[]}
         assert http.get("/api/transfers", headers=headers).json() == []
+        assert http.get("/api/market").status_code == 401
+        assert http.get("/api/market", headers=headers).json()["players"] == []
         assert http.post("/api/dashboard", headers=headers).status_code == 405
         selection = current_selection(fixture())
         body = {"original": selection, "draft": selection}

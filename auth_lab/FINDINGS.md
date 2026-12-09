@@ -34,3 +34,6 @@ User confirmed dashboard access through the private graphical Codespace Chromium
 
 ## Milestone: Pick Team preview (2026-12-09)
 User confirmed the draft editor worked. Optional confirmed write implemented from a community API contract; no live write test yet.
+
+## Milestone: Save Team (2026-12-09)
+User confirmed the opt-in lineup save worked; exact changes and detailed verification output were not supplied. No squad identifiers retained. Transfer planning added as preview-only; no live transfer submitted.

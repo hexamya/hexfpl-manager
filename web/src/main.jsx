@@ -2,6 +2,7 @@ import React,{useState,useEffect,useRef} from 'react';
 import {createRoot} from 'react-dom/client';
 import './style.css';
 import PickTeam from './PickTeam.jsx';
+import TransferMarket from './TransferMarket.jsx';
 
 const money = n => n == null ? '—' : '£'+(n/10).toFixed(1)+'m';
 const number = n => n == null ? '—' : Number(n).toLocaleString('en-GB');
@@ -52,9 +53,9 @@ function App(){
   },[key,tab,reload]);
   return <><header><div className="brand"><span className="hex">⬡</span><div>HexFPL <strong>Manager</strong><small>PERSONAL FANTASY COMPANION</small></div></div>{key&&<button className="subtle" onClick={()=>{setKey('');setDraft('');setData(null);setError('');setSaved('');}}>Lock</button>}</header>
   <main>{!key?<section className="unlock panel"><div className="eyebrow">PRIVATE WORKSPACE</div><h1>Unlock dashboard</h1><p className="muted">Use the temporary dashboard key shown in your running terminal. Do not enter your FPL password or vault passphrase here.</p><form onSubmit={e=>{e.preventDefault();setKey(draft.trim());setDraft('');}}><input type="password" value={draft} onChange={e=>setDraft(e.target.value)} placeholder="Temporary dashboard key" autoComplete="off" required/><button>Unlock</button></form></section>:<>
-  <nav>{['dashboard','pickteam','history','transfers'].map(t=><button className={tab===t?'selected':'subtle'} key={t} onClick={()=>{if(tab!==t){setData(null);setTab(t);}}}>{t==='dashboard'?'Squad':t==='pickteam'?'Pick Team':t==='history'?'History':'Transfers'}</button>)}<button className="subtle refresh" disabled={busy} onClick={()=>setReload(n=>n+1)}>Refresh</button></nav>
+  <nav>{['dashboard','pickteam','market','history','transfers'].map(t=><button className={tab===t?'selected':'subtle'} key={t} onClick={()=>{if(tab!==t){setData(null);setTab(t);}}}>{t==='dashboard'?'Squad':t==='pickteam'?'Pick Team':t==='market'?'Transfers':t==='history'?'History':'Transfer History'}</button>)}<button className="subtle refresh" disabled={busy} onClick={()=>setReload(n=>n+1)}>Refresh</button></nav>
   {saved&&<div className="preview-result">{saved}</div>}{error&&<div className="notice">{error}</div>}{busy&&<p className="muted">Loading…</p>}
-  {!busy&&data&& (tab==='dashboard'?<Dashboard data={data}/>:tab==='pickteam'?<PickTeam data={data} accessKey={key} Player={Player} onSaved={message=>{setSaved(message);setReload(n=>n+1);}}/>:tab==='history'?<History data={data}/>:<Transfers data={data}/>)}
+  {!busy&&data&& (tab==='dashboard'?<Dashboard data={data}/>:tab==='pickteam'?<PickTeam data={data} accessKey={key} Player={Player} onSaved={message=>{setSaved(message);setReload(n=>n+1);}}/>:tab==='market'?<TransferMarket data={data} accessKey={key}/>:tab==='history'?<History data={data}/>:<Transfers data={data}/>)}
   </>}</main><footer>HexFPL Manager · Experimental, unofficial FPL companion · Confirm before saving</footer></>;
 }
 createRoot(document.getElementById('root')).render(<App/>);

@@ -86,6 +86,7 @@ class FPLClient:
                                 "purchase_price", "selling_price")),
                 "name": player.get("web_name"),
                 "club": club.get("short_name"),
+                "club_id": integer(player.get("team")),
                 "role": position.get("singular_name_short"),
                 "current_price": integer(player.get("now_cost")),
                 "availability": player.get("status"),
@@ -135,6 +136,24 @@ class FPLClient:
         )
         if response.status_code not in (200, 204):
             raise APIError("Lineup POST failed: HTTP " + str(response.status_code))
+
+    def transfer_market(self):
+        from transfer_plan import fingerprint
+        _, data = self.fresh_lineup_context()
+        players, clubs, positions = self._catalog()
+        data["players"] = [{
+            "element": row["id"], "name": row.get("web_name"),
+            "club_id": integer(row.get("team")),
+            "club": clubs.get(row.get("team"), {}).get("short_name"),
+            "role": positions.get(row.get("element_type"), {}).get("singular_name_short"),
+            "current_price": integer(row.get("now_cost")),
+            "availability": row.get("status"),
+            "total_points": integer(row.get("total_points")),
+            "selected_by_percent": row.get("selected_by_percent"),
+            "form": row.get("form"),
+        } for row in players.values()]
+        data["baseline"] = fingerprint(data)
+        return data
 
     def history(self):
         entry = self.own_entry()

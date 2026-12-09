@@ -39,7 +39,9 @@ Optional read-only live probes are described in [auth_lab/README.md](auth_lab/RE
 - [ ] Validate live history and transfer endpoints.
 - [x] Verify React squad dashboard in Codespaces (user-reported).
 - [x] Validate Pick Team draft and preview (user-reported).
-- [ ] Validate opt-in lineup save against live service.
+- [x] Validate opt-in lineup save (user-reported).
+- [ ] Validate transfer planner and server-side preview.
+- [ ] Implement separately confirmed transfer submission.
 - [ ] Design fixture views.
 - [ ] Investigate permitted team-management operations.
 
