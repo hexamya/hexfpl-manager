@@ -21,9 +21,11 @@ def official(url, host, path=None):
 
 async def visible(page, selectors):
     for selector in selectors:
-        locator = page.locator(selector).first
-        if await locator.is_visible():
-            return locator
+        matches = page.locator(selector)
+        for i in range(min(await matches.count(), 15)):
+            locator = matches.nth(i)
+            if await locator.is_visible():
+                return locator
     return None
 
 async def wait_visible(page, selectors, seconds=45):
@@ -43,7 +45,7 @@ async def security_prompt(page):
     ))
 
 async def login(headed=False):
-    from playwright.async_api import async_playwright
+    from playwright.async_api import async_playwright, TimeoutError as PlaywrightTimeout
     if not sys.stdin.isatty():
         raise RuntimeError("Interactive terminal required")
     token_ready = asyncio.Event()
@@ -69,7 +71,7 @@ async def login(headed=False):
                 except Exception:
                     pass
 
-            page.on("response", observe)
+            context.on("response", observe)
             print("1. Loading official game sign-in entry point", flush=True)
             await page.goto(FPL, wait_until="domcontentloaded", timeout=45000)
             button = await wait_visible(page, (
@@ -81,13 +83,43 @@ async def login(headed=False):
                 print("STOP: game login link was not available.")
                 return False
             print("2. Opening official account sign-in", flush=True)
-            await button.click(timeout=10000)
-            for _ in range(90):
-                if official(page.url, ACCOUNT):
+            consent = await visible(page, (
+                '#onetrust-reject-all-handler',
+                'button:has-text("Reject all")',
+                'button:has-text("Reject optional cookies")',
+                'button:has-text("Only necessary cookies")',
+            ))
+            if consent is not None:
+                try:
+                    await consent.click(timeout=10000)
+                    print("Optional cookies rejected.", flush=True)
+                except PlaywrightTimeout:
+                    print("STOP: cookie consent control not actionable.")
+                    return False
+            try:
+                await button.click(timeout=20000, trial=True)
+                print("Login button actionable.", flush=True)
+            except PlaywrightTimeout:
+                print("STOP: login button not actionable (possible overlay or loading).")
+                print("Cookie banner visible:", await visible(page, ('#onetrust-banner-sdk', '#onetrust-pc-sdk')) is not None)
+                print("Login button enabled:", await button.is_enabled())
+                return False
+            try:
+                await button.click(timeout=20000, no_wait_after=True)
+                print("Login click dispatched.", flush=True)
+            except PlaywrightTimeout:
+                print("Login click timed out; checking whether navigation started.", flush=True)
+            for _ in range(120):
+                account_pages = [tab for tab in context.pages if official(tab.url, ACCOUNT)]
+                if account_pages:
+                    page = account_pages[0]
+                    print("Account host reached.", flush=True)
                     break
                 await asyncio.sleep(0.5)
             else:
                 print("STOP: account sign-in host not reached.")
+                print("Open browser pages:", len(context.pages))
+                print("Still on game host:", any(official(tab.url, "fantasy.premierleague.com") for tab in context.pages))
                 return False
 
             user = None
