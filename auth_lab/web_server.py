@@ -30,10 +30,16 @@ class PreviewRequest(BaseModel):
     original: Selection
     draft: Selection
     chip: str | None = None
+    expected_active: str | None = None
+    cancel_chip: StrictBool = False
 
 class SaveRequest(BaseModel):
     ticket: str = Field(min_length=16, max_length=128)
     confirmed: StrictBool
+
+class LineupSaveRequest(SaveRequest):
+    expected_active: str | None = None
+    cancel_chip: StrictBool = False
 
 class TransferSaveRequest(SaveRequest):
     expected_hit: StrictInt = Field(ge=0)
@@ -54,7 +60,7 @@ class ChipSaveRequest(SaveRequest):
 def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False, allow_paid=False, enable_chips=False):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     lock = Lock()
-    saver = LineupSaver(client, enabled=enable_save)
+    saver = LineupSaver(client, enabled=enable_save, enable_chips=enable_chips)
     transfer_saver = TransferSaver(client, enabled=enable_transfers, allow_paid=allow_paid)
     chip_saver = ChipSaver(client, enabled=enable_chips)
 
@@ -121,16 +127,18 @@ def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False
 
     @app.post("/api/lineup/preview")
     def lineup_preview(body: PreviewRequest, x_hexfpl_ui_key: str = Header(default="")):
+        if body.chip is not None and (body.cancel_chip or body.expected_active is not None):
+            raise HTTPException(400, "Cannot combine chip actions")
         if body.chip is not None:
             return read(lambda: chip_saver.review("lineup", body.chip, {"original":body.original.model_dump(), "draft":body.draft.model_dump()}), x_hexfpl_ui_key)
-        return read(lambda: saver.review(body.original.model_dump(), body.draft.model_dump()),
+        return read(lambda: saver.review(body.original.model_dump(), body.draft.model_dump(), body.expected_active, body.cancel_chip),
                     x_hexfpl_ui_key)
 
     @app.post("/api/lineup/save")
-    def lineup_save(body: SaveRequest, x_hexfpl_ui_key: str = Header(default="")):
+    def lineup_save(body: LineupSaveRequest, x_hexfpl_ui_key: str = Header(default="")):
         if not enable_save:
             raise HTTPException(403, "Lineup saving disabled")
-        return read(lambda: saver.save(body.ticket, body.confirmed), x_hexfpl_ui_key)
+        return read(lambda: saver.save(body.ticket, body.confirmed, body.expected_active, body.cancel_chip), x_hexfpl_ui_key)
 
     @app.post("/api/chip/save")
     def chip_save(body: ChipSaveRequest, x_hexfpl_ui_key: str = Header(default="")):
