@@ -69,3 +69,5 @@ Run `python auth_lab/run_checks.py` and `npm --prefix web run build`. The 0.1.0 
 
 ## Telegram Mini App prototype
 Owner-only automatic Telegram login with the existing FPL vault. See [setup and limitations](auth_lab/TELEGRAM.md). Seamless first-time FPL linking requires an approved OAuth callback and remains unimplemented.
+
+If the FPL vault is missing or refresh fails, Telegram mode can show a connection-recovery screen instead of crashing. Direct FPL linking is not implemented; provider permission and registered OAuth callback are prerequisites.

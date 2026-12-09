@@ -41,7 +41,7 @@ function Transfers({data}){
 }
 function App(){
   const [key,setKey]=useState(''),[draft,setDraft]=useState(''),[tab,setTab]=useState('dashboard'),[data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[reload,setReload]=useState(0),[saved,setSaved]=useState('');
-  const [mode,setMode]=useState('loading'),[authError,setAuthError]=useState('');
+  const [mode,setMode]=useState('loading'),[authError,setAuthError]=useState(''),[connection,setConnection]=useState(null);
   useEffect(()=>{
     let cancelled=false;
     async function start(){
@@ -70,21 +70,41 @@ function App(){
       setAuthError('Close and reopen the Mini App to sign in again.');
       window.Telegram?.WebApp?.close();
     }
-    setKey('');setDraft('');setData(null);setError('');setSaved('');
+    setKey('');setDraft('');setData(null);setError('');setSaved('');setConnection(null);
   }
   useEffect(()=>{
     if(!key)return;
     const controller=new AbortController();
     setBusy(true);setError('');setData(null);
-    fetch('/api/'+(tab==='pickteam'?'dashboard':tab),{headers:{'X-HexFPL-UI-Key':key},signal:controller.signal,cache:'no-store'})
-      .then(async r=>{if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.detail||'Request failed');}return r.json();})
-      .then(d=>{if(!controller.signal.aborted)setData(d);})
-      .catch(e=>{if(!controller.signal.aborted)setError(e.message);})
-      .finally(()=>{if(!controller.signal.aborted)setBusy(false);});
+    const options={headers:{'X-HexFPL-UI-Key':key},signal:controller.signal,cache:'no-store'};
+    async function load(){
+      try{
+        if(mode==='telegram'){
+          const status=await fetch('/api/connection',options);
+          if(!status.ok)throw new Error('Close and reopen the Mini App from Telegram.');
+          const state=await status.json();
+          if(controller.signal.aborted)return;
+          setConnection(state.state);
+          if(state.state==='relink_required')return;
+        }
+        const r=await fetch('/api/'+(tab==='pickteam'?'dashboard':tab),options);
+        const d=await r.json().catch(()=>({}));
+        if(!r.ok){
+          if(mode==='telegram'&&d.detail==='FPL_RELINK_REQUIRED'){
+            if(!controller.signal.aborted)setConnection('relink_required');
+            return;
+          }
+          throw new Error(typeof d.detail==='string'?d.detail:'Request failed');
+        }
+        if(!controller.signal.aborted)setData(d);
+      }catch(e){if(!controller.signal.aborted)setError(e.message);}
+      finally{if(!controller.signal.aborted)setBusy(false);}
+    }
+    load();
     return ()=>controller.abort();
-  },[key,tab,reload]);
+  },[key,tab,reload,mode]);
   return <><header><div className="brand"><span className="hex">⬡</span><div>HexFPL <strong>Manager</strong><small>PERSONAL FANTASY COMPANION</small></div></div>{key&&<button className="subtle" onClick={lock}>{mode==='telegram'?'Close':'Lock'}</button>}</header>
-  <main>{!key?(mode!=='local'?<section className="unlock panel"><div className="eyebrow">TELEGRAM MINI APP</div><h1>{authError?'Unable to connect':'Connecting…'}</h1><p className="muted">{authError||'Signing in automatically. No dashboard key required.'}</p></section>:<section className="unlock panel"><div className="eyebrow">PRIVATE WORKSPACE</div><h1>Unlock dashboard</h1><p className="muted">Use the temporary dashboard key shown in your running terminal. Do not enter your FPL password or vault passphrase here.</p><form onSubmit={e=>{e.preventDefault();setKey(draft.trim());setDraft('');}}><input type="password" value={draft} onChange={e=>setDraft(e.target.value)} placeholder="Temporary dashboard key" autoComplete="off" required/><button>Unlock</button></form></section>):<>
+  <main>{!key?(mode!=='local'?<section className="unlock panel"><div className="eyebrow">TELEGRAM MINI APP</div><h1>{authError?'Unable to connect':'Connecting…'}</h1><p className="muted">{authError||'Signing in automatically. No dashboard key required.'}</p></section>:<section className="unlock panel"><div className="eyebrow">PRIVATE WORKSPACE</div><h1>Unlock dashboard</h1><p className="muted">Use the temporary dashboard key shown in your running terminal. Do not enter your FPL password or vault passphrase here.</p><form onSubmit={e=>{e.preventDefault();setKey(draft.trim());setDraft('');}}><input type="password" value={draft} onChange={e=>setDraft(e.target.value)} placeholder="Temporary dashboard key" autoComplete="off" required/><button>Unlock</button></form></section>):mode==='telegram'&&connection==='relink_required'?<section className="unlock panel"><div className="eyebrow">FPL CONNECTION</div><h1>Connect your FPL account</h1><p className="muted">Your Telegram identity is verified. An FPL session is missing or expired. Direct account linking is not available yet; the administrator must restore the approved connection before team management can resume.</p><p className="muted">Never enter your FPL password, verification code or token in this app.</p><div className="pick-actions"><button onClick={()=>{const tg=window.Telegram?.WebApp;if(tg?.openLink)tg.openLink('https://fantasy.premierleague.com/');else window.open('https://fantasy.premierleague.com/','_blank','noopener,noreferrer');}}>Open official FPL</button><button className="subtle" disabled={busy} onClick={()=>setReload(n=>n+1)}>Check connection</button></div><p className="muted">Signing in on the official site alone does not link this app.</p>{error&&<p className="notice">{error}</p>}</section>:<>
   <nav>{['dashboard','pickteam','market','history','transfers'].map(t=><button className={tab===t?'selected':'subtle'} key={t} onClick={()=>{if(tab!==t){setData(null);setTab(t);}}}>{t==='dashboard'?'Squad':t==='pickteam'?'Pick Team':t==='market'?'Transfers':t==='history'?'History':'Transfer History'}</button>)}<button className="subtle refresh" disabled={busy} onClick={()=>setReload(n=>n+1)}>Refresh</button></nav>
   {saved&&<div className="preview-result">{saved}</div>}{error&&<div className="notice">{error}</div>}{busy&&<p className="muted">Loading…</p>}
   {!busy&&data&&['dashboard','pickteam','market'].includes(tab)&&<Deadline event={data.lineup_event}/>}

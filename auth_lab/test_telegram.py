@@ -20,6 +20,22 @@ def mock():
         assert http.post("/api/telegram/session",json={"init_data":raw}).status_code==401
         assert http.post("/api/telegram/logout",headers=headers).status_code==200
         assert http.get("/api/dashboard",headers=headers).status_code==401
-    print("PASS: automatic Telegram dashboard authentication and logout")
+    ready=[False]
+    class Offline:
+        def dashboard(self):
+            assert ready[0], "Disconnected backend was called"
+            return {"profile":{"name":"Demo"}}
+    with TestClient(create_app(Offline(),"local-key",telegram=TelegramSessions(secret,42),fpl_session_present=lambda:ready[0])) as http:
+        assert http.get("/api/connection").status_code==401
+        raw=synthetic_launch(42,secret,int(time()))
+        key=http.post("/api/telegram/session",json={"init_data":raw}).json()["session"]
+        headers={"X-HexFPL-UI-Key":key}
+        status=http.get("/api/connection",headers=headers).json()
+        assert status["state"]=="relink_required" and status["direct_link_supported"] is False
+        assert http.get("/api/dashboard",headers=headers).status_code==503
+        ready[0]=True
+        assert http.get("/api/connection",headers=headers).json()["state"]=="session_present"
+        assert http.get("/api/dashboard",headers=headers).status_code==200
+    print("PASS: automatic Telegram authentication, logout, disconnected state and recovery gate")
 if __name__=="__main__":
     mock()

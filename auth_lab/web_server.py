@@ -65,7 +65,7 @@ class TransferPreview(BaseModel):
 class ChipSaveRequest(SaveRequest):
     expected_chip: str
 
-def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False, allow_paid=False, enable_chips=False, enable_active_transfer=False, telegram=None):
+def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False, allow_paid=False, enable_chips=False, enable_active_transfer=False, telegram=None, fpl_session_present=None):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     lock = Lock()
     saver = LineupSaver(client, enabled=enable_save, enable_chips=enable_chips, enable_active_transfer=enable_active_transfer and enable_chips)
@@ -95,11 +95,13 @@ def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False
         )
         return response
 
-    def read(method, supplied, review=False, write=False):
+    def read(method, supplied, review=False, write=False, connection_check=False):
         nonlocal write_blocked
         with lock:
             if not (telegram.valid(supplied) if telegram else supplied and secrets.compare_digest(supplied.encode(),key.encode())):
                 raise HTTPException(401,"Reopen Mini App from Telegram" if telegram else "Dashboard key required")
+            if telegram and not connection_check and fpl_session_present is not None and not fpl_session_present():
+                raise HTTPException(503, 'FPL_RELINK_REQUIRED')
             if write_blocked and (review or write):
                 raise HTTPException(409, 'Writes blocked after an uncertain result. Check official FPL before restarting the server.')
             if review:
@@ -113,7 +115,8 @@ def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False
             except LineupError as exc:
                 raise HTTPException(400, str(exc)) from None
             except LoginRequired:
-                raise HTTPException(503, "Session expired; stop and sign in again") from None
+                clear_reviews()
+                raise HTTPException(503, "FPL_RELINK_REQUIRED" if telegram else "Session expired; stop and sign in again") from None
             except APIError:
                 raise HTTPException(502, "FPL API response unavailable") from None
             except Exception:
@@ -149,6 +152,15 @@ def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False
             telegram.close(x_hexfpl_ui_key)
             clear_reviews()
         return {"status":"closed"}
+
+    @app.get("/api/connection")
+    def connection(x_hexfpl_ui_key: str = Header(default="")):
+        def state():
+            present = fpl_session_present() if fpl_session_present is not None else None
+            return {"state": "session_present" if present is True else "relink_required" if present is False else "unknown",
+                    "direct_link_supported": False,
+                    "official_url": "https://fantasy.premierleague.com/"}
+        return read(state, x_hexfpl_ui_key, connection_check=True)
 
     @app.get("/api/dashboard")
     def dashboard(x_hexfpl_ui_key: str = Header(default="")):
@@ -238,11 +250,25 @@ def run(port, enable_save=False, enable_transfers=False, allow_paid=False, enabl
     else:
         vault=ask_vault()
     with vault.locked(), guarded_session() as http:
-        manager = SessionManager(http, vault.load(), vault=vault)
         try:
-            manager.refresh()
+            tokens = vault.load()
+        except FileNotFoundError:
+            if not telegram:
+                raise
+            tokens = None
+        manager = SessionManager(http, tokens, vault=vault)
+        try:
+            if tokens is not None:
+                try:
+                    manager.refresh()
+                except LoginRequired:
+                    if not telegram:
+                        raise
+                    print("FPL session requires administrator re-linking.", flush=True)
+            elif telegram:
+                print("No FPL session; starting connection-status UI.", flush=True)
             key = secrets.token_urlsafe(24)
-            app = create_app(FPLClient(manager), key, enable_save=enable_save, enable_transfers=enable_transfers, allow_paid=allow_paid, enable_chips=enable_chips, enable_active_transfer=enable_active_transfer, telegram=telegram)
+            app = create_app(FPLClient(manager), key, enable_save=enable_save, enable_transfers=enable_transfers, allow_paid=allow_paid, enable_chips=enable_chips, enable_active_transfer=enable_active_transfer, telegram=telegram, fpl_session_present=lambda: manager.tokens is not None)
             print('Paid-transfer saving enabled.' if enable_transfers and allow_paid else 'Free-transfer saving enabled.' if enable_transfers else 'Transfer preview only.')
             print("Lineup saving enabled." if enable_save else "Preview-only mode.")
             print("Private dashboard: http://127.0.0.1:" + str(port), flush=True)
