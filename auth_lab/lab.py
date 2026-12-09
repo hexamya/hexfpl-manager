@@ -225,7 +225,7 @@ def live_token():
     token = getpass.getpass("Your authorized FPL access token (hidden): ")
     if not token:
         raise RuntimeError("Empty token")
-    with guarded_session() as session:
+    with guarded_session(trace=True) as session:
         read_only_probe(session, token)
 
 if __name__ == "__main__":

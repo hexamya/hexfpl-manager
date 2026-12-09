@@ -84,7 +84,7 @@ def live(client_id):
         print("Cancelled")
         return
     token = getpass.getpass("Authorized refresh token (hidden): ")
-    with guarded_session() as session:
+    with guarded_session(trace=True) as session:
         tokens = refresh(session, token, client_id)
         print("Token exchange: successful; rotated:", tokens.rotated)
         read_only_probe(session, tokens.access)
