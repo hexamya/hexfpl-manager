@@ -187,6 +187,56 @@ async def login(headed=False):
             result.clear()
             await browser.close()
 
+async def manual_login():
+    """Let the user complete ordinary sign-in in a visible browser."""
+    from playwright.async_api import async_playwright, TimeoutError as PlaywrightTimeout
+    result = {}
+    ready = asyncio.Event()
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(headless=False)
+        try:
+            context = await browser.new_context()
+            page = await context.new_page()
+
+            async def observe(response):
+                if (not official(response.url, ACCOUNT, "/as/token")
+                        or response.request.method != "POST" or response.status != 200):
+                    return
+                try:
+                    token = (await response.json()).get("access_token")
+                    if isinstance(token, str) and token:
+                        result["access_token"] = token
+                        ready.set()
+                except Exception:
+                    pass
+
+            context.on("response", observe)
+            print("Complete sign-in in the visible official browser. No terminal credentials.", flush=True)
+            print("If the provider rejects sign-in, close the browser or press Ctrl+C. No retries.", flush=True)
+            try:
+                await page.goto(FPL, wait_until="domcontentloaded", timeout=45000)
+            except PlaywrightTimeout:
+                print("Initial navigation timed out; inspect the visible browser.", flush=True)
+            for _ in range(600):
+                if ready.is_set():
+                    break
+                if not browser.is_connected() or not any(not tab.is_closed() for tab in context.pages):
+                    print("STOP: browser closed before authentication.")
+                    return False
+                await asyncio.sleep(0.5)
+            else:
+                print("STOP: sign-in did not return a token.")
+                return False
+            print("Official token response observed.")
+            with guarded_session() as session:
+                read_only_probe(session, result.pop("access_token"))
+            return True
+        finally:
+            result.clear()
+            if browser.is_connected():
+                await browser.close()
+
+
 def mock():
     assert official("https://account.premierleague.com/as/token", ACCOUNT, "/as/token")
     assert not official("https://account.premierleague.com.evil.invalid/as/token", ACCOUNT, "/as/token")
@@ -196,12 +246,15 @@ def mock():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["mock", "login"])
+    parser.add_argument("command", choices=["mock", "login", "manual"])
     parser.add_argument("--headed", action="store_true", help="Visible browser on a local graphical desktop")
     args = parser.parse_args()
     try:
         if args.command == "mock":
             mock()
+        elif args.command == "manual":
+            if not asyncio.run(manual_login()):
+                sys.exit(1)
         elif not asyncio.run(login(args.headed)):
             sys.exit(1)
     except Exception as exc:
