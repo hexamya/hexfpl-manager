@@ -9,7 +9,7 @@ from fastapi import FastAPI, HTTPException, Header
 from pydantic import BaseModel, Field, StrictInt, StrictBool
 from lineup import preview, LineupError
 from lineup_save import LineupSaver, SaveUnknown
-from transfer_plan import plan
+from transfer_save import TransferSaver
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 import uvicorn
@@ -42,10 +42,11 @@ class TransferPreview(BaseModel):
     baseline: str = Field(min_length=64, max_length=64)
     moves: list[TransferMove] = Field(min_length=1, max_length=15)
 
-def create_app(client, key, dist=DIST, enable_save=False):
+def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     lock = Lock()
     saver = LineupSaver(client, enabled=enable_save)
+    transfer_saver = TransferSaver(client, enabled=enable_transfers)
 
     @app.middleware("http")
     async def headers(request, call_next):
@@ -97,8 +98,14 @@ def create_app(client, key, dist=DIST, enable_save=False):
 
     @app.post("/api/market/preview")
     def transfer_preview(body: TransferPreview, x_hexfpl_ui_key: str = Header(default="")):
-        return read(lambda: plan(client.transfer_market(), body.baseline,
+        return read(lambda: transfer_saver.review(body.baseline,
                                  [m.model_dump() for m in body.moves]), x_hexfpl_ui_key)
+
+    @app.post("/api/market/save")
+    def transfer_save(body: SaveRequest, x_hexfpl_ui_key: str = Header(default="")):
+        if not enable_transfers:
+            raise HTTPException(403, "Transfer saving disabled")
+        return read(lambda: transfer_saver.save(body.ticket, body.confirmed), x_hexfpl_ui_key)
 
     @app.post("/api/lineup/preview")
     def lineup_preview(body: PreviewRequest, x_hexfpl_ui_key: str = Header(default="")):
@@ -120,7 +127,7 @@ def create_app(client, key, dist=DIST, enable_save=False):
     return app
 
 
-def run(port, enable_save=False):
+def run(port, enable_save=False, enable_transfers=False):
     from lab import guarded_session
     from persistent_session import ask_vault
     if not (DIST / "index.html").is_file():
@@ -131,7 +138,8 @@ def run(port, enable_save=False):
         try:
             manager.refresh()
             key = secrets.token_urlsafe(24)
-            app = create_app(FPLClient(manager), key, enable_save=enable_save)
+            app = create_app(FPLClient(manager), key, enable_save=enable_save, enable_transfers=enable_transfers)
+            print('Free-transfer saving enabled.' if enable_transfers else 'Transfer preview only.')
             print("Lineup saving enabled." if enable_save else "Preview-only mode.")
             print("Private dashboard: http://127.0.0.1:" + str(port), flush=True)
             print("Temporary dashboard key (enter in browser, never share): " + key, flush=True)
@@ -173,7 +181,8 @@ def mock():
         body["draft"] = {**selection, "captain": 12}
         assert http.post("/api/lineup/preview", json=body, headers=headers).status_code == 400
         assert http.post("/api/lineup/save", json={"ticket":"a"*32,"confirmed":True}, headers=headers).status_code == 403
-    print("PASS: dashboard access key, preview and disabled-by-default save")
+        assert http.post("/api/market/save", json={"ticket":"a"*32,"confirmed":True}, headers=headers).status_code == 403
+    print("PASS: dashboard access key, preview and disabled-by-default saves")
 
 
 if __name__ == "__main__":
@@ -181,9 +190,10 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--mock", action="store_true")
     parser.add_argument("--enable-lineup-save", action="store_true")
+    parser.add_argument("--enable-transfer-save", action="store_true")
     args = parser.parse_args()
     try:
-        mock() if args.mock else run(args.port, args.enable_lineup_save)
+        mock() if args.mock else run(args.port, args.enable_lineup_save, args.enable_transfer_save)
     except Exception as exc:
         print("FAIL:", type(exc).__name__, file=sys.stderr)
         sys.exit(1)

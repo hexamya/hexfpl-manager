@@ -37,3 +37,6 @@ User confirmed the draft editor worked. Optional confirmed write implemented fro
 
 ## Milestone: Save Team (2026-12-09)
 User confirmed the opt-in lineup save worked; exact changes and detailed verification output were not supplied. No squad identifiers retained. Transfer planning added as preview-only; no live transfer submitted.
+
+## Milestone: transfer planner (2026-12-09)
+User confirmed the preview worked. Optional zero-estimated-hit transfer submission implemented, pending tests and live verification. No actual transfer attempted by the assistant.

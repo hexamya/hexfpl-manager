@@ -1,8 +1,8 @@
 import React,{useState} from 'react';
 
 const money=n=>n==null?'—':(n<0?'-':'')+'£'+(Math.abs(n)/10).toFixed(1)+'m';
-export default function TransferMarket({data,accessKey}){
- const [out,setOut]=useState(null),[moves,setMoves]=useState([]),[search,setSearch]=useState(''),[club,setClub]=useState(''),[max,setMax]=useState(''),[sort,setSort]=useState('points'),[result,setResult]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+export default function TransferMarket({data,accessKey,onSaved}){
+ const [out,setOut]=useState(null),[moves,setMoves]=useState([]),[search,setSearch]=useState(''),[club,setClub]=useState(''),[max,setMax]=useState(''),[sort,setSort]=useState('points'),[result,setResult]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[confirmed,setConfirmed]=useState(false),[uncertain,setUncertain]=useState(false);
  const owned=new Map(data.picks.map(p=>[p.element,p]));
  const market=new Map(data.players.map(p=>[p.element,p]));
  const selected=owned.get(out);
@@ -16,13 +16,13 @@ export default function TransferMarket({data,accessKey}){
  const hit=ordinary&&free!=null&&data.transfers.cost_per_extra_transfer!=null?Math.max(0,moves.length-free)*data.transfers.cost_per_extra_transfer:null;
  const clubs=[...new Set(data.players.map(p=>p.club).filter(Boolean))].sort();
  const candidates=data.players.filter(p=>!owned.has(p.element)&&!moves.some(m=>m.in_id===p.element)&&(!selected||p.role===selected.role)&&(!club||p.club===club)&&(!search||(p.name||'').toLowerCase().includes(search.toLowerCase()))&&(!max||p.current_price!=null&&p.current_price<=Number(max)*10)).sort((a,b)=>sort==='price'?(a.current_price??Infinity)-(b.current_price??Infinity):sort==='form'?(Number(b.form)||0)-(Number(a.form)||0):(b.total_points??-1)-(a.total_points??-1));
- function change(next){setMoves(next);setResult(null);setError('');}
+ function change(next){setMoves(next);setResult(null);setError('');setConfirmed(false);}
  function add(p){
   if(!selected||busy||!Number.isInteger(p.current_price)||p.current_price<=0)return;
   change([...moves,{out_id:out,in_id:p.element,expected_price:p.current_price}]);setOut(null);
  }
  async function review(){
-  setBusy(true);setResult(null);setError('');
+  setBusy(true);setResult(null);setError('');setConfirmed(false);
   try{
    const response=await fetch('/api/market/preview',{method:'POST',headers:{'Content-Type':'application/json','X-HexFPL-UI-Key':accessKey},body:JSON.stringify({baseline:data.baseline,moves}),cache:'no-store'});
    const body=await response.json();
@@ -30,13 +30,25 @@ export default function TransferMarket({data,accessKey}){
    setResult(body);
   }catch(e){setError(e.message);}finally{setBusy(false);}
  }
- return <><div className="hero"><div><div className="eyebrow">TRANSFER CENTRE</div><h1>Build your next squad</h1><span className="muted">GW {data.lineup_event?.id??'—'} · Preview only</span></div></div>
+ async function save(){
+  if(!confirmed||!result?.ticket||busy||uncertain)return;
+  const ticket=result.ticket;
+  setBusy(true);setConfirmed(false);setResult(null);setError('');
+  try{
+   const response=await fetch('/api/market/save',{method:'POST',headers:{'Content-Type':'application/json','X-HexFPL-UI-Key':accessKey},body:JSON.stringify({ticket,confirmed:true}),cache:'no-store'});
+   const body=await response.json();
+   if(!response.ok||body.status!=='transfers_verified')throw new Error(typeof body.detail==='string'?body.detail:'Transfer outcome not verified.');
+   onSaved(body.count+' transfer(s) verified for GW '+body.gameweek+'. Bank: '+money(body.bank_after));
+  }catch(e){setError(e.message+' Check the official team before another attempt.');setUncertain(true);}
+  finally{setBusy(false);}
+ }
+ return <><div className="hero"><div><div className="eyebrow">TRANSFER CENTRE</div><h1>Build your next squad</h1><span className="muted">GW {data.lineup_event?.id??'—'} · Review before saving</span></div></div>
  <div className="metrics transfer-metrics">{[['Bank',money(bank)],['After draft',money(after)],['Transfers',moves.length],['Free (est.)',free??'—'],['Extra hit (est.)',hit==null?'—':hit+' pts']].map(([k,v])=><div key={k} className="metric"><span>{k}</span><strong>{v}</strong></div>)}</div>
  <div className="layout market-layout"><section className="panel"><h2>1. Select player to sell</h2><div className="squad-market">{data.picks.map(p=>{const m=moves.find(x=>x.out_id===p.element);return <button type="button" key={p.element} disabled={busy||!!m} className={'subtle market-owned '+(out===p.element?'selected':'')} onClick={()=>{setOut(p.element);setError('');}}><span>{p.name} <small>{p.role} · {p.club}</small></span><strong>{m?'Planned':money(p.selling_price)}</strong></button>;})}</div>
  <h2 className="bench-heading">2. Draft transfers</h2>{moves.length===0?<p className="muted">Choose a player on the left, then a replacement.</p>:moves.map(m=><div className="chip" key={m.out_id}><div>{owned.get(m.out_id)?.name} → {market.get(m.in_id)?.name}<small> · {money(m.expected_price)}</small></div><button className="subtle" disabled={busy} onClick={()=>change(moves.filter(x=>x.out_id!==m.out_id))}>Remove</button></div>)}
  {after!=null&&after<0&&<p className="notice">Draft exceeds available budget.</p>}{error&&<p className="notice">{error}</p>}
- <div className="pick-actions"><button className="subtle" disabled={busy||!moves.length} onClick={()=>{change([]);setOut(null);}}>Reset</button><button disabled={busy||!moves.length||after==null||after<0} onClick={review}>{busy?'Checking…':'Review transfers'}</button></div>
- {result&&<div className="preview-result"><strong>Transfer plan validated</strong><p>Bank after: {money(result.bank_after)} · Extra hit estimate: {result.additional_hit_estimate??'Unknown'}</p><p>GW {result.gameweek??'—'} · {result.deadline_open?'Deadline open':'Deadline unavailable or close'}</p>{!result.ordinary_chip_state&&<p>Chip state prevents ordinary hit estimate.</p>}<p className="muted">No transfers submitted to FPL.</p></div>}
+ <div className="pick-actions"><button className="subtle" disabled={busy||!moves.length} onClick={()=>{change([]);setOut(null);}}>Reset</button><button disabled={busy||uncertain||!moves.length||after==null||after<0} onClick={review}>{busy?'Checking…':'Review transfers'}</button></div>
+ {result&&<div className="preview-result"><strong>Transfer plan validated</strong><p>Bank after: {money(result.bank_after)} · Extra hit estimate: {result.additional_hit_estimate??'Unknown'}</p><p>GW {result.gameweek??'—'} · {result.deadline_open?'Deadline open':'Deadline unavailable or close'}</p>{!result.ordinary_chip_state&&<p>Chip state prevents ordinary hit estimate.</p>}<p className="muted">No transfers submitted yet.</p>{result.save_blocked&&<p className="muted">{result.save_blocked}</p>}{result.ticket&&<><div>{result.moves.map(m=><p key={m.out_id}>{m.out_name} ({money(m.selling_price)}) → {m.in_name} ({money(m.purchase_price)})</p>)}</div><label><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> I confirm these real transfers for GW {result.gameweek}, with {result.additional_hit_estimate} estimated extra points cost. Transfers cannot be undone.</label><div className="pick-actions"><button disabled={!confirmed||busy||uncertain} onClick={save}>Confirm Transfers</button></div></>}</div>}
  </section><section className="panel"><h2>Player market {selected?' · '+selected.role:''}</h2><p className="muted">{selected?'Replacing '+selected.name:'Select an outgoing player to add a replacement.'}</p>
  <div className="market-filters"><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search player"/><select value={club} onChange={e=>setClub(e.target.value)}><option value="">All clubs</option>{clubs.map(c=><option key={c}>{c}</option>)}</select><input type="number" min="0" step="0.1" value={max} onChange={e=>setMax(e.target.value)} placeholder="Max £m"/><select value={sort} onChange={e=>setSort(e.target.value)}><option value="points">Total points</option><option value="price">Price ascending</option><option value="form">Form</option></select></div>
  <p className="muted">{candidates.length} results · first 100 shown</p><div className="scroll market-table"><table><thead><tr><th>Player</th><th>£m</th><th>Pts</th><th>Form</th><th></th></tr></thead><tbody>{candidates.slice(0,100).map(p=><tr key={p.element}><td>{p.name||'—'}<small className="muted market-detail">{p.club} · {p.role} · {p.availability??'?'}</small></td><td>{money(p.current_price)}</td><td>{p.total_points??'—'}</td><td>{p.form??'—'}</td><td><button disabled={busy||!selected||!Number.isInteger(p.current_price)||p.current_price<=0||['u','n'].includes(p.availability)} onClick={()=>add(p)}>Add</button></td></tr>)}</tbody></table></div></section></div></>;

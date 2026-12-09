@@ -138,8 +138,11 @@ class FPLClient:
             raise APIError("Lineup POST failed: HTTP " + str(response.status_code))
 
     def transfer_market(self):
+        return self.fresh_transfer_context()[1]
+
+    def fresh_transfer_context(self):
         from transfer_plan import fingerprint
-        _, data = self.fresh_lineup_context()
+        entry, data = self.fresh_lineup_context()
         players, clubs, positions = self._catalog()
         data["players"] = [{
             "element": row["id"], "name": row.get("web_name"),
@@ -153,7 +156,20 @@ class FPLClient:
             "form": row.get("form"),
         } for row in players.values()]
         data["baseline"] = fingerprint(data)
-        return data
+        return entry, data
+
+    def submit_transfers_once(self, entry, event, transfers):
+        if type(entry) is not int or entry <= 0 or type(event) is not int or event <= 0:
+            raise APIError("Invalid entry or event")
+        response = self.manager.http.post(
+            API + "transfers/",
+            headers={"X-API-Authorization": "Bearer " + self.manager.access_token()},
+            json={"confirmed": True, "entry": entry, "event": event,
+                  "transfers": transfers, "chip": None},
+            allow_redirects=False,
+        )
+        if response.status_code not in (200, 201, 204):
+            raise APIError("Transfer POST failed: HTTP " + str(response.status_code))
 
     def history(self):
         entry = self.own_entry()
