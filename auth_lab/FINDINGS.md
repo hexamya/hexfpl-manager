@@ -1,0 +1,19 @@
+# Authentication research findings — 2026-12-09
+
+## Observed in Codespaces
+- PR #135 authorize: HTTP 200; DaVinci start: HTTP 200 without the expected interactionToken. No credentials submitted.
+- pi.flow authorize: HTTP 200 JSON with id, interactionId and _links.next.
+- Next capability: customHTMLTemplate; category CUSTOM_HTML; a single TEXT field named protectsdk. The standard-form probe stopped without credentials.
+- The initial screen is consistent with PingOne Signals (Protect) SDK integration. The exact purpose of this particular field and the subsequent FPL policy are not verified.
+
+## Decision
+Do not submit fabricated SDK signals, skip the risk step or repeatedly attempt a guessed login. Keep the probes as research evidence. Use the official FPL sign-in in a supported browser for personal use. For an integrated browser-assisted OAuth client, first verify provider support for a registered client and callback URI; do not assume the FPL SPA client permits arbitrary redirects. The refresh experiment remains independent and unverified against the live service.
+
+## References
+- https://github.com/amosbastian/fpl/pull/135
+- https://github.com/rishijatia/fantasy-pl-mcp/issues/21
+- https://docs.pingidentity.com/pingone/threat_protection_using_pingone_protect/p1_protect_signals_sdk.html
+- https://docs.pingidentity.com/pingone/threat_protection_using_pingone_protect/p1_protect_best_practices.html
+- https://developer.pingidentity.com/pingone-api/auth/davinci-flow-executions/pingone-initiated-flows/json-responses/index.html
+
+No successful live authentication has been demonstrated. Mock tests do not establish live compatibility.
