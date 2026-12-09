@@ -1,6 +1,5 @@
 {
   "name": "HexFPL Manager - Optional graphical desktop",
-  "image": "mcr.microsoft.com/devcontainers/python:1-3.12-bookworm",
   "features": {
     "ghcr.io/devcontainers/features/desktop-lite:1": {}
   },
@@ -24,5 +23,9 @@
         "ms-python.python"
       ]
     }
+  },
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": "."
   }
 }
