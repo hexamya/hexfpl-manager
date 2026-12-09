@@ -6,6 +6,8 @@ from pathlib import Path
 from threading import Lock
 
 from fastapi import FastAPI, HTTPException, Header
+from pydantic import BaseModel, Field, StrictInt
+from lineup import preview, LineupError
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 import uvicorn
@@ -15,6 +17,15 @@ from session_manager import SessionManager, LoginRequired
 
 DIST = Path(__file__).resolve().parent.parent / "web" / "dist"
 
+
+class Selection(BaseModel):
+    order: list[StrictInt] = Field(min_length=15, max_length=15)
+    captain: StrictInt
+    vice: StrictInt
+
+class PreviewRequest(BaseModel):
+    original: Selection
+    draft: Selection
 
 def create_app(client, key, dist=DIST):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -41,6 +52,8 @@ def create_app(client, key, dist=DIST):
         with lock:
             try:
                 return method()
+            except LineupError as exc:
+                raise HTTPException(400, str(exc)) from None
             except LoginRequired:
                 raise HTTPException(503, "Session expired; stop and sign in again") from None
             except APIError:
@@ -59,6 +72,12 @@ def create_app(client, key, dist=DIST):
     @app.get("/api/transfers")
     def transfers(x_hexfpl_ui_key: str = Header(default="")):
         return read(client.transfers, x_hexfpl_ui_key)
+
+    @app.post("/api/lineup/preview")
+    def lineup_preview(body: PreviewRequest, x_hexfpl_ui_key: str = Header(default="")):
+        return read(lambda: preview(client.dashboard()["picks"],
+                                    body.original.model_dump(), body.draft.model_dump()),
+                    x_hexfpl_ui_key)
 
     if (dist / "index.html").is_file():
         @app.get("/")
@@ -91,9 +110,10 @@ def run(port):
 
 def mock():
     from fastapi.testclient import TestClient
+    from lineup import fixture, current_selection
     class Fake:
         def dashboard(self):
-            return {"profile": {"name": "Demo"}, "picks": []}
+            return {"profile": {"name": "Demo"}, "picks": fixture()}
         def history(self):
             return {"current": []}
         def transfers(self):
@@ -108,6 +128,13 @@ def mock():
         assert http.get("/api/history", headers=headers).json() == {"current":[]}
         assert http.get("/api/transfers", headers=headers).json() == []
         assert http.post("/api/dashboard", headers=headers).status_code == 405
+        selection = current_selection(fixture())
+        body = {"original": selection, "draft": selection}
+        assert http.post("/api/lineup/preview", json=body).status_code == 401
+        result = http.post("/api/lineup/preview", json=body, headers=headers)
+        assert result.status_code == 200 and result.json()["status"] == "preview_only"
+        body["draft"] = {**selection, "captain": 12}
+        assert http.post("/api/lineup/preview", json=body, headers=headers).status_code == 400
     print("PASS: dashboard access key, no-store headers, read-only API routes")
 
 

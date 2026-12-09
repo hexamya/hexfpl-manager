@@ -37,7 +37,9 @@ Optional read-only live probes are described in [auth_lab/README.md](auth_lab/RE
 - [ ] Verify approved third-party authorization options and relevant terms.
 - [x] Validate live squad dashboard.
 - [ ] Validate live history and transfer endpoints.
-- [ ] Verify React squad dashboard in Codespaces.
+- [x] Verify React squad dashboard in Codespaces (user-reported).
+- [ ] Validate Pick Team draft and preview.
+- [ ] Implement separately confirmed lineup save after write-contract verification.
 - [ ] Design fixture views.
 - [ ] Investigate permitted team-management operations.
 

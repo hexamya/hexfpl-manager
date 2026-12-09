@@ -28,3 +28,6 @@ User confirmed the persistent session test succeeded. Detailed terminal output w
 
 ## Milestone: live dashboard (2026-12-09)
 User-reported dashboard displayed a complete 15-player squad, captaincy, prices, bank, squad value, rank, points, transfer state and chip statuses. History and transfers have not been validated live. No team identifiers or squad contents retained here.
+
+## Milestone: web MVP (2026-12-09)
+User confirmed dashboard access through the private graphical Codespace Chromium on loopback. Direct port 8000 forwarding failed; temporary dashboard key resolved UI access. No live mutation attempted.
