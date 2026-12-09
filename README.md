@@ -45,7 +45,7 @@ Optional read-only live probes are described in [auth_lab/README.md](auth_lab/RE
 - [ ] Validate opt-in paid transfers and gameweek countdown.
 - [ ] Validate opt-in chip activation (all four chips) live.
 - [ ] Validate preserving and cancelling active TC/BB live.
-- [ ] Verify active WC/FH lineup and transfer write contracts.
+- [ ] Validate experimental active WC/FH lineup and transfer writes live.
 - [ ] Design fixture views.
 - [ ] Investigate permitted team-management operations.
 

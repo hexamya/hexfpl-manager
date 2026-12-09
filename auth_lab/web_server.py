@@ -43,6 +43,7 @@ class LineupSaveRequest(SaveRequest):
 
 class TransferSaveRequest(SaveRequest):
     expected_hit: StrictInt = Field(ge=0)
+    expected_active: str | None = None
 
 class TransferMove(BaseModel):
     out_id: StrictInt
@@ -53,15 +54,16 @@ class TransferPreview(BaseModel):
     baseline: str = Field(min_length=64, max_length=64)
     moves: list[TransferMove] = Field(min_length=1, max_length=15)
     chip: str | None = None
+    expected_active: str | None = None
 
 class ChipSaveRequest(SaveRequest):
     expected_chip: str
 
-def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False, allow_paid=False, enable_chips=False):
+def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False, allow_paid=False, enable_chips=False, enable_active_transfer=False):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     lock = Lock()
-    saver = LineupSaver(client, enabled=enable_save, enable_chips=enable_chips)
-    transfer_saver = TransferSaver(client, enabled=enable_transfers, allow_paid=allow_paid)
+    saver = LineupSaver(client, enabled=enable_save, enable_chips=enable_chips, enable_active_transfer=enable_active_transfer and enable_chips)
+    transfer_saver = TransferSaver(client, enabled=enable_transfers, allow_paid=allow_paid, enable_active_transfer=enable_active_transfer and enable_chips)
     chip_saver = ChipSaver(client, enabled=enable_chips)
 
     @app.middleware("http")
@@ -114,16 +116,18 @@ def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False
 
     @app.post("/api/market/preview")
     def transfer_preview(body: TransferPreview, x_hexfpl_ui_key: str = Header(default="")):
+        if body.chip is not None and body.expected_active is not None:
+            raise HTTPException(400, "Cannot combine chip actions")
         if body.chip is not None:
             return read(lambda: chip_saver.review("transfer", body.chip, {"baseline":body.baseline, "moves":[m.model_dump() for m in body.moves]}), x_hexfpl_ui_key)
         return read(lambda: transfer_saver.review(body.baseline,
-                                 [m.model_dump() for m in body.moves]), x_hexfpl_ui_key)
+                                 [m.model_dump() for m in body.moves], body.expected_active), x_hexfpl_ui_key)
 
     @app.post("/api/market/save")
     def transfer_save(body: TransferSaveRequest, x_hexfpl_ui_key: str = Header(default="")):
         if not enable_transfers:
             raise HTTPException(403, "Transfer saving disabled")
-        return read(lambda: transfer_saver.save(body.ticket, body.confirmed, body.expected_hit), x_hexfpl_ui_key)
+        return read(lambda: transfer_saver.save(body.ticket, body.confirmed, body.expected_hit, body.expected_active), x_hexfpl_ui_key)
 
     @app.post("/api/lineup/preview")
     def lineup_preview(body: PreviewRequest, x_hexfpl_ui_key: str = Header(default="")):
@@ -155,7 +159,7 @@ def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False
     return app
 
 
-def run(port, enable_save=False, enable_transfers=False, allow_paid=False, enable_chips=False):
+def run(port, enable_save=False, enable_transfers=False, allow_paid=False, enable_chips=False, enable_active_transfer=False):
     from lab import guarded_session
     from persistent_session import ask_vault
     if not (DIST / "index.html").is_file():
@@ -166,7 +170,7 @@ def run(port, enable_save=False, enable_transfers=False, allow_paid=False, enabl
         try:
             manager.refresh()
             key = secrets.token_urlsafe(24)
-            app = create_app(FPLClient(manager), key, enable_save=enable_save, enable_transfers=enable_transfers, allow_paid=allow_paid, enable_chips=enable_chips)
+            app = create_app(FPLClient(manager), key, enable_save=enable_save, enable_transfers=enable_transfers, allow_paid=allow_paid, enable_chips=enable_chips, enable_active_transfer=enable_active_transfer)
             print('Paid-transfer saving enabled.' if enable_transfers and allow_paid else 'Free-transfer saving enabled.' if enable_transfers else 'Transfer preview only.')
             print("Lineup saving enabled." if enable_save else "Preview-only mode.")
             print("Private dashboard: http://127.0.0.1:" + str(port), flush=True)
@@ -222,11 +226,14 @@ if __name__ == "__main__":
     parser.add_argument("--enable-transfer-save", action="store_true")
     parser.add_argument("--enable-paid-transfers", action="store_true")
     parser.add_argument("--enable-chip-save", action="store_true")
+    parser.add_argument("--enable-active-transfer-chips", action="store_true")
     args = parser.parse_args()
+    if args.enable_active_transfer_chips and not args.enable_chip_save:
+        parser.error("--enable-active-transfer-chips requires --enable-chip-save")
     if args.enable_paid_transfers and not args.enable_transfer_save:
         parser.error("--enable-paid-transfers requires --enable-transfer-save")
     try:
-        mock() if args.mock else run(args.port, args.enable_lineup_save, args.enable_transfer_save, args.enable_paid_transfers, args.enable_chip_save)
+        mock() if args.mock else run(args.port, args.enable_lineup_save, args.enable_transfer_save, args.enable_paid_transfers, args.enable_chip_save, args.enable_active_transfer_chips)
     except Exception as exc:
         print("FAIL:", type(exc).__name__, file=sys.stderr)
         sys.exit(1)

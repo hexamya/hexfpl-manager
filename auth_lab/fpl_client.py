@@ -99,7 +99,7 @@ class FPLClient:
             require(chips, list, "chips")
             chips = [fields(require(chip, dict, "chip"),
                             ("name", "status_for_entry", "number", "start_event",
-                             "stop_event", "played_by_entry")) for chip in chips]
+                             "stop_event", "played_by_entry", "chip_type", "is_pending")) for chip in chips]
         events = self.bootstrap().get("events", [])
         next_events = [e for e in events if isinstance(e, dict) and e.get("is_next") is True] if isinstance(events, list) else []
         return {
@@ -113,7 +113,7 @@ class FPLClient:
                 "limit": limit,
                 "made": made,
                 "remaining_free_estimate": max(0, limit - made) if limit is not None and made is not None else None,
-                "cost_per_extra_transfer": 4 if transfer.get("status") == "cost" else None,
+                "cost_per_extra_transfer": 4 if transfer.get("status") in ("cost", "limited") else None,
                 "reported_transfer_cost": integer(transfer.get("cost")),
                 "status": transfer.get("status"),
             },

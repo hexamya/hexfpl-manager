@@ -5,6 +5,7 @@ import json
 from datetime import datetime, timezone
 
 from lineup import LineupError
+from active_transfer_chip import confirmed_transfer_chip
 
 QUOTAS = {"GKP": 2, "DEF": 5, "MID": 5, "FWD": 3}
 
@@ -76,6 +77,9 @@ def plan(data, baseline, moves):
         hit = max(0,len(moves)-free)*cost
         prior_hit = max(0,made-limit)*cost
         total_hit = prior_hit + hit
+    active_transfer = confirmed_transfer_chip(data)
+    if active_transfer is not None:
+        hit = total_hit = prior_hit = 0
     event = data.get("lineup_event") or {}
     deadline_open = False
     try:
@@ -87,7 +91,7 @@ def plan(data, baseline, moves):
             "bank_before":bank,"bank_after":remaining,"sold":sold,"bought":bought,
             "free_before":free,"additional_hit_estimate":hit,"prior_hit_estimate":prior_hit,
             "total_hit_estimate":total_hit,"deadline_open":deadline_open,
-            "ordinary_chip_state":ordinary}
+            "ordinary_chip_state":ordinary,"active_transfer_chip":active_transfer}
 
 def mock():
     from lineup import fixture
@@ -118,6 +122,11 @@ def mock():
     reject([move])
     data["players"][0]["club_id"]=6
     data["chips"][0]["status_for_entry"]="active"
+    assert plan(data,fingerprint(data),[move])["additional_hit_estimate"] is None
+    data["chips"][0].update(number=1,start_event=1,stop_event=19,chip_type="transfer",is_pending=False)
+    data["transfers"]["status"]="unlimited"
+    assert plan(data,fingerprint(data),[move])["additional_hit_estimate"] == 0
+    data["chips"][0]["is_pending"]=True
     assert plan(data,fingerprint(data),[move])["additional_hit_estimate"] is None
     print("PASS: transfer budget, position, club cap, duplicate, stale quote and chip-state checks")
 
