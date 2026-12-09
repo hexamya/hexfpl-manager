@@ -1,4 +1,4 @@
-"""Single-user, read-only web dashboard. Run on a trusted private desktop."""
+"""Single-user web dashboard; optional lineup write. Run on a trusted private desktop."""
 import argparse
 import secrets
 import sys
@@ -6,8 +6,9 @@ from pathlib import Path
 from threading import Lock
 
 from fastapi import FastAPI, HTTPException, Header
-from pydantic import BaseModel, Field, StrictInt
+from pydantic import BaseModel, Field, StrictInt, StrictBool
 from lineup import preview, LineupError
+from lineup_save import LineupSaver, SaveUnknown
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 import uvicorn
@@ -27,9 +28,14 @@ class PreviewRequest(BaseModel):
     original: Selection
     draft: Selection
 
-def create_app(client, key, dist=DIST):
+class SaveRequest(BaseModel):
+    ticket: str = Field(min_length=16, max_length=128)
+    confirmed: StrictBool
+
+def create_app(client, key, dist=DIST, enable_save=False):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     lock = Lock()
+    saver = LineupSaver(client, enabled=enable_save)
 
     @app.middleware("http")
     async def headers(request, call_next):
@@ -52,6 +58,8 @@ def create_app(client, key, dist=DIST):
         with lock:
             try:
                 return method()
+            except SaveUnknown as exc:
+                raise HTTPException(409, str(exc)) from None
             except LineupError as exc:
                 raise HTTPException(400, str(exc)) from None
             except LoginRequired:
@@ -75,9 +83,14 @@ def create_app(client, key, dist=DIST):
 
     @app.post("/api/lineup/preview")
     def lineup_preview(body: PreviewRequest, x_hexfpl_ui_key: str = Header(default="")):
-        return read(lambda: preview(client.dashboard()["picks"],
-                                    body.original.model_dump(), body.draft.model_dump()),
+        return read(lambda: saver.review(body.original.model_dump(), body.draft.model_dump()),
                     x_hexfpl_ui_key)
+
+    @app.post("/api/lineup/save")
+    def lineup_save(body: SaveRequest, x_hexfpl_ui_key: str = Header(default="")):
+        if not enable_save:
+            raise HTTPException(403, "Lineup saving disabled")
+        return read(lambda: saver.save(body.ticket, body.confirmed), x_hexfpl_ui_key)
 
     if (dist / "index.html").is_file():
         @app.get("/")
@@ -88,7 +101,7 @@ def create_app(client, key, dist=DIST):
     return app
 
 
-def run(port):
+def run(port, enable_save=False):
     from lab import guarded_session
     from persistent_session import ask_vault
     if not (DIST / "index.html").is_file():
@@ -99,7 +112,8 @@ def run(port):
         try:
             manager.refresh()
             key = secrets.token_urlsafe(24)
-            app = create_app(FPLClient(manager), key)
+            app = create_app(FPLClient(manager), key, enable_save=enable_save)
+            print("Lineup saving enabled." if enable_save else "Preview-only mode.")
             print("Private dashboard: http://127.0.0.1:" + str(port), flush=True)
             print("Temporary dashboard key (enter in browser, never share): " + key, flush=True)
             print("Keep the forwarded port PRIVATE. Ctrl+C stops the dashboard.", flush=True)
@@ -135,16 +149,18 @@ def mock():
         assert result.status_code == 200 and result.json()["status"] == "preview_only"
         body["draft"] = {**selection, "captain": 12}
         assert http.post("/api/lineup/preview", json=body, headers=headers).status_code == 400
-    print("PASS: dashboard access key, no-store headers, read-only API routes")
+        assert http.post("/api/lineup/save", json={"ticket":"a"*32,"confirmed":True}, headers=headers).status_code == 403
+    print("PASS: dashboard access key, preview and disabled-by-default save")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--mock", action="store_true")
+    parser.add_argument("--enable-lineup-save", action="store_true")
     args = parser.parse_args()
     try:
-        mock() if args.mock else run(args.port)
+        mock() if args.mock else run(args.port, args.enable_lineup_save)
     except Exception as exc:
         print("FAIL:", type(exc).__name__, file=sys.stderr)
         sys.exit(1)

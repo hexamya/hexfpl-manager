@@ -1,7 +1,7 @@
-"""Read-only FPL API facade. Session manager owns authentication and refresh.
+"""FPL API facade. Session manager owns authentication and refresh.
 
 All price fields use the API's integer tenths of a million pounds.
-Unknown or unavailable fields stay None. No team mutation is implemented.
+Unknown or unavailable fields stay None. The optional lineup write is one-shot.
 """
 from time import monotonic
 
@@ -69,7 +69,9 @@ class FPLClient:
         return players, clubs, positions
 
     def dashboard(self):
-        entry = self.own_entry()
+        return self._dashboard_for_entry(self.own_entry())
+
+    def _dashboard_for_entry(self, entry):
         team = self._get(f"my-team/{entry}/", private=True)
         profile = self._get(f"entry/{entry}/")
         players, clubs, positions = self._catalog()
@@ -97,7 +99,10 @@ class FPLClient:
             chips = [fields(require(chip, dict, "chip"),
                             ("name", "status_for_entry", "number", "start_event",
                              "stop_event", "played_by_entry")) for chip in chips]
+        events = self.bootstrap().get("events", [])
+        next_events = [e for e in events if isinstance(e, dict) and e.get("is_next") is True] if isinstance(events, list) else []
         return {
+            "lineup_event": fields(next_events[0], ("id", "deadline_time")) if len(next_events) == 1 else None,
             "profile": fields(profile, ("name", "summary_overall_points", "summary_overall_rank",
                                         "summary_event_points", "current_event")),
             "picks": picks,
@@ -112,6 +117,24 @@ class FPLClient:
             },
             "chips": chips,
         }
+
+    def fresh_lineup_context(self):
+        # Do not reuse the five-minute bootstrap cache around a deadline.
+        self._bootstrap = None
+        entry = self.own_entry()
+        return entry, self._dashboard_for_entry(entry)
+
+    def submit_lineup_once(self, entry, picks):
+        if type(entry) is not int or entry <= 0:
+            raise APIError("Invalid entry")
+        response = self.manager.http.post(
+            API + f"my-team/{entry}/",
+            headers={"X-API-Authorization": "Bearer " + self.manager.access_token()},
+            json={"chip": None, "picks": picks},
+            allow_redirects=False,
+        )
+        if response.status_code not in (200, 204):
+            raise APIError("Lineup POST failed: HTTP " + str(response.status_code))
 
     def history(self):
         entry = self.own_entry()

@@ -12,14 +12,14 @@ function validate(order,byId,captain,vice){
  if(captain===vice||!xi.includes(captain)||!xi.includes(vice))return 'Choose different starters for captain and vice-captain.';
  return '';
 }
-export default function PickTeam({data,accessKey,Player}){
+export default function PickTeam({data,accessKey,Player,onSaved}){
  const [original]=useState(()=>initial(data.picks)),[draft,setDraft]=useState(()=>initial(data.picks));
- const [selected,setSelected]=useState(null),[result,setResult]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const [selected,setSelected]=useState(null),[result,setResult]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[confirmed,setConfirmed]=useState(false),[uncertain,setUncertain]=useState(false);
  const byId=Object.fromEntries(data.picks.map(p=>[p.element,p]));
  const {order,captain,vice}=draft,xi=order.slice(0,11),bench=order.slice(11);
  const problem=validate(order,byId,captain,vice);
  const dirty=JSON.stringify(original)!==JSON.stringify(draft);
- function change(next){setDraft(next);setResult(null);setError('');}
+ function change(next){setDraft(next);setResult(null);setError('');setConfirmed(false);}
  function choose(id){
   if(busy)return;
   if(selected===null){setSelected(id);return;}
@@ -41,7 +41,7 @@ export default function PickTeam({data,accessKey,Player}){
   change({...draft,order:next});setSelected(null);
  }
  async function review(){
-  setBusy(true);setError('');setResult(null);
+  setBusy(true);setError('');setResult(null);setConfirmed(false);
   try{
    const response=await fetch('/api/lineup/preview',{method:'POST',headers:{'Content-Type':'application/json','X-HexFPL-UI-Key':accessKey},body:JSON.stringify({original,draft}),cache:'no-store'});
    const body=await response.json();
@@ -50,16 +50,28 @@ export default function PickTeam({data,accessKey,Player}){
    setResult(body);
   }catch(e){setError(e.message);}finally{setBusy(false);}
  }
+ async function save(){
+  if(!confirmed||!result?.ticket||busy||uncertain)return;
+  const ticket=result.ticket;
+  setBusy(true);setConfirmed(false);setResult(null);setError('');
+  try{
+   const response=await fetch('/api/lineup/save',{method:'POST',headers:{'Content-Type':'application/json','X-HexFPL-UI-Key':accessKey},body:JSON.stringify({ticket,confirmed:true}),cache:'no-store'});
+   const body=await response.json();
+   if(!response.ok||body.status!=='saved_verified')throw new Error(typeof body.detail==='string'?body.detail:'Save not verified.');
+   onSaved('Team saved and verified for GW '+body.gameweek+'.');
+  }catch(e){setError(e.message+' Refresh and check your live squad before any further save.');setUncertain(true);}
+  finally{setBusy(false);}
+ }
  function tile(id){
   return <button type="button" key={id} disabled={busy} aria-pressed={selected===id} className={'pick-tile'+(selected===id?' chosen':'')} onClick={()=>choose(id)}><Player p={{...byId[id],is_captain:id===captain,is_vice_captain:id===vice}}/></button>;
  }
- return <section className="panel pick-editor"><div className="section-head"><h2>Pick Team</h2><span>DRAFT ONLY</span></div>
- <p className="muted">Select two players to swap. Nothing is saved to FPL in this preview version.</p>
+ return <section className="panel pick-editor"><div className="section-head"><h2>Pick Team</h2><span>REVIEW BEFORE SAVING</span></div>
+ <p className="muted">Select two players to swap. Review first; saving requires separate confirmation.</p>
  <div className="pitch">{ROLES.map(role=>xi.filter(id=>byId[id].role===role)).filter(g=>g.length).map((g,i)=><div className="formation-row" key={i}>{g.map(tile)}</div>)}</div>
  <h2 className="bench-heading">Bench</h2><div className="bench editor-bench">{bench.map((id,i)=><div className="bench-slot" key={id}><small>{i===0?'GK':'Priority '+i}</small>{tile(id)}{i>0&&<div className="priority"><button type="button" className="subtle" disabled={busy||i===1} onClick={()=>priority(i+11,-1)} aria-label="Earlier priority">↑</button><button type="button" className="subtle" disabled={busy||i===3} onClick={()=>priority(i+11,1)} aria-label="Later priority">↓</button></div>}</div>)}</div>
  <div className="captain-selects">{[['captain','Captain',captain],['vice','Vice-captain',vice]].map(([field,label,value])=><label key={field}>{label}<select disabled={busy} value={value??''} onChange={e=>changeCaptain(field,e.target.value)}><option value="">Choose a starter</option>{xi.map(id=><option value={id} key={id}>{byId[id].name}</option>)}</select></label>)}</div>
  {problem&&<p className="notice">{problem}</p>}{error&&<p className="notice">{error}</p>}
- <div className="pick-actions"><button className="subtle" disabled={busy||!dirty} onClick={()=>{change(original);setSelected(null);}}>Reset draft</button><button disabled={busy||!!problem} onClick={review}>{busy?'Checking…':'Review lineup'}</button></div>
- {result&&<div className="preview-result"><strong>Lineup validated · {result.formation}</strong><p>Captain: {result.captain} · Vice: {result.vice}</p><p>Bench: {result.bench.join(' / ')}</p><p className="muted">Preview only — no changes saved to FPL.</p></div>}
+ <div className="pick-actions"><button className="subtle" disabled={busy||!dirty} onClick={()=>{change(original);setSelected(null);}}>Reset draft</button><button disabled={busy||!!problem||uncertain} onClick={review}>{busy?'Checking…':'Review lineup'}</button></div>
+ {result&&<div className="preview-result"><strong>Lineup validated · {result.formation}</strong><p>Captain: {result.captain} · Vice: {result.vice}</p><p>Bench: {result.bench.join(' / ')}</p><p className="muted">Preview only — no changes saved yet.</p>{result.save_blocked&&<p className="muted">{result.save_blocked}</p>}{result.ticket&&<><label><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> I confirm this lineup for GW {result.gameweek} on my real FPL account.</label><div className="pick-actions"><button disabled={!confirmed||busy||uncertain} onClick={save}>Save Team</button></div></>}</div>}
  </section>;
 }

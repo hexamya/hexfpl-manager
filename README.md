@@ -1,6 +1,6 @@
 # HexFPL Manager
 
-Experimental foundation for an unofficial Fantasy Premier League companion app. Phase 1 investigates authentication and read-only access to a user's squad. No production login service or team mutation is implemented.
+Experimental foundation for an unofficial Fantasy Premier League companion app. Phase 1 investigates authentication and read-only access to a user's squad. No production login service is implemented. Optional confirmed lineup writes are experimental.
 
 [Open in Codespaces](https://codespaces.new/hexamya/hexfpl-manager)
 
@@ -38,8 +38,8 @@ Optional read-only live probes are described in [auth_lab/README.md](auth_lab/RE
 - [x] Validate live squad dashboard.
 - [ ] Validate live history and transfer endpoints.
 - [x] Verify React squad dashboard in Codespaces (user-reported).
-- [ ] Validate Pick Team draft and preview.
-- [ ] Implement separately confirmed lineup save after write-contract verification.
+- [x] Validate Pick Team draft and preview (user-reported).
+- [ ] Validate opt-in lineup save against live service.
 - [ ] Design fixture views.
 - [ ] Investigate permitted team-management operations.
 
@@ -55,4 +55,4 @@ Run `python auth_lab/fpl_client.py` for the synthetic test. Resume the saved ses
 
 ## Web MVP
 
-Private, single-user FastAPI + React dashboard. Follow [web setup](auth_lab/WEB.md). Read only.
+Private, single-user FastAPI + React dashboard. Follow [web setup](auth_lab/WEB.md). Preview by default; optional confirmed lineup save.

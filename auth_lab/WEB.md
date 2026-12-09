@@ -1,4 +1,4 @@
-# HexFPL web MVP (private, read only)
+# HexFPL web MVP (private; preview by default)
 
 Close any existing session prompt with quit before starting. In the same Codespace:
 
@@ -10,10 +10,14 @@ Close any existing session prompt with quit before starting. In the same Codespa
 
 Node.js/npm must be available. The server asks for the existing encrypted vault passphrase in the terminal, refreshes once, and prints a temporary dashboard access key. Open port 8000 in VS Code Ports with visibility **Private**. Open the forwarded page and enter only the temporary dashboard key there. Never share the key or enter the FPL password or vault passphrase in the web form.
 
-The single process holds the existing vault lock, serves the compiled React app and serializes read-only requests to avoid concurrent refresh. All API routes require the temporary key. No external image or JavaScript CDN; no credentials in browser storage. Stop with Ctrl+C. Do not make the port public or run multiple workers. This is not production-grade authentication or a multi-user service. No transfers, lineup or chip changes. No public deployment is supported.
+The single process holds the existing vault lock, serves the compiled React app and serializes read-only requests to avoid concurrent refresh. All API routes require the temporary key. No external image or JavaScript CDN; no credentials in browser storage. Stop with Ctrl+C. Do not make the port public or run multiple workers. This is not production-grade authentication or a multi-user service. No transfers or chip changes. Lineup writes require explicit opt-in. No public deployment is supported.
 
 The squad dashboard succeeded in the user's real terminal. History and transfers are still unverified live. The user confirmed the web dashboard worked through the private noVNC desktop and loopback address. Direct forwarding of port 8000 failed.
 
 ## Pick Team preview
 
-Run `python auth_lab/lineup.py`, `python auth_lab/web_server.py --mock`, rebuild with `npm --prefix web run build`, and restart the server. Open Pick Team, select two players to swap, use bench arrows and choose captain and vice. Review lineup rereads the current squad and validates formation, stale draft, bench and captaincy. No real team save or chip change. Rules: https://fantasy.premierleague.com/help/faqs. Test execution and live preview pending.
+Run `python auth_lab/lineup.py`, `python auth_lab/web_server.py --mock`, rebuild with `npm --prefix web run build`, and restart the server. Open Pick Team, select two players to swap, use bench arrows and choose captain and vice. Review lineup rereads the current squad and validates formation, stale draft, bench and captaincy. Preview mode does not save the team or change chips. Rules: https://fantasy.premierleague.com/help/faqs. User confirmed the preview worked.
+
+## Optional Save Team
+
+Run `python auth_lab/lineup_save.py` and `python auth_lab/web_server.py --mock`, rebuild the frontend, then start `python auth_lab/web_server.py --enable-lineup-save`. Review a changed lineup, check the explicit confirmation checkbox, and click Save Team. The review ticket expires after 120 seconds and is single-use. A fresh account/squad/deadline/chip check runs before the single POST. Saves are blocked for unknown or active chip states and within 60 seconds of deadline. A fresh GET checks starters, captaincy, bench priority and chip state before reporting success. If uncertain, refresh/check the official site, not a blind retry. The unofficial write contract is based on https://github.com/anubabajide/fpl-mcp/blob/main/fpl_mcp/client.py; live write compatibility and permission to use the endpoint are not independently verified. No actual write has been attempted by the assistant. Use only your own account and only if permitted by provider terms. Normal startup remains preview-only.

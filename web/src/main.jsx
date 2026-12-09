@@ -38,7 +38,7 @@ function Transfers({data}){
  return <section className="panel"><h2>Transfer history</h2><div className="scroll"><table><thead><tr>{['GW','Player out','Sold','Player in','Bought'].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{data.map((x,i)=><tr key={i}><td>{x.event??'—'}</td><td>{x.player_out||'—'}</td><td>{money(x.element_out_cost)}</td><td>{x.player_in||'—'}</td><td>{money(x.element_in_cost)}</td></tr>)}</tbody></table></div></section>;
 }
 function App(){
-  const [key,setKey]=useState(''),[draft,setDraft]=useState(''),[tab,setTab]=useState('dashboard'),[data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[reload,setReload]=useState(0);
+  const [key,setKey]=useState(''),[draft,setDraft]=useState(''),[tab,setTab]=useState('dashboard'),[data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[reload,setReload]=useState(0),[saved,setSaved]=useState('');
   useEffect(()=>{
     if(!key)return;
     const controller=new AbortController();
@@ -50,11 +50,11 @@ function App(){
       .finally(()=>{if(!controller.signal.aborted)setBusy(false);});
     return ()=>controller.abort();
   },[key,tab,reload]);
-  return <><header><div className="brand"><span className="hex">⬡</span><div>HexFPL <strong>Manager</strong><small>PERSONAL FANTASY COMPANION</small></div></div>{key&&<button className="subtle" onClick={()=>{setKey('');setDraft('');setData(null);setError('');}}>Lock</button>}</header>
+  return <><header><div className="brand"><span className="hex">⬡</span><div>HexFPL <strong>Manager</strong><small>PERSONAL FANTASY COMPANION</small></div></div>{key&&<button className="subtle" onClick={()=>{setKey('');setDraft('');setData(null);setError('');setSaved('');}}>Lock</button>}</header>
   <main>{!key?<section className="unlock panel"><div className="eyebrow">PRIVATE WORKSPACE</div><h1>Unlock dashboard</h1><p className="muted">Use the temporary dashboard key shown in your running terminal. Do not enter your FPL password or vault passphrase here.</p><form onSubmit={e=>{e.preventDefault();setKey(draft.trim());setDraft('');}}><input type="password" value={draft} onChange={e=>setDraft(e.target.value)} placeholder="Temporary dashboard key" autoComplete="off" required/><button>Unlock</button></form></section>:<>
   <nav>{['dashboard','pickteam','history','transfers'].map(t=><button className={tab===t?'selected':'subtle'} key={t} onClick={()=>{if(tab!==t){setData(null);setTab(t);}}}>{t==='dashboard'?'Squad':t==='pickteam'?'Pick Team':t==='history'?'History':'Transfers'}</button>)}<button className="subtle refresh" disabled={busy} onClick={()=>setReload(n=>n+1)}>Refresh</button></nav>
-  {error&&<div className="notice">{error}</div>}{busy&&<p className="muted">Loading…</p>}
-  {!busy&&data&& (tab==='dashboard'?<Dashboard data={data}/>:tab==='pickteam'?<PickTeam data={data} accessKey={key} Player={Player}/>:tab==='history'?<History data={data}/>:<Transfers data={data}/>)}
-  </>}</main><footer>HexFPL Manager · Experimental, unofficial FPL companion · No team changes</footer></>;
+  {saved&&<div className="preview-result">{saved}</div>}{error&&<div className="notice">{error}</div>}{busy&&<p className="muted">Loading…</p>}
+  {!busy&&data&& (tab==='dashboard'?<Dashboard data={data}/>:tab==='pickteam'?<PickTeam data={data} accessKey={key} Player={Player} onSaved={message=>{setSaved(message);setReload(n=>n+1);}}/>:tab==='history'?<History data={data}/>:<Transfers data={data}/>)}
+  </>}</main><footer>HexFPL Manager · Experimental, unofficial FPL companion · Confirm before saving</footer></>;
 }
 createRoot(document.getElementById('root')).render(<App/>);

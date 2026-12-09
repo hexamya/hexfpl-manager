@@ -31,3 +31,6 @@ User-reported dashboard displayed a complete 15-player squad, captaincy, prices,
 
 ## Milestone: web MVP (2026-12-09)
 User confirmed dashboard access through the private graphical Codespace Chromium on loopback. Direct port 8000 forwarding failed; temporary dashboard key resolved UI access. No live mutation attempted.
+
+## Milestone: Pick Team preview (2026-12-09)
+User confirmed the draft editor worked. Optional confirmed write implemented from a community API contract; no live write test yet.
