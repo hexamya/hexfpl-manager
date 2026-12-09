@@ -30,6 +30,8 @@ class FormInspector(HTMLParser):
 def inspect(body):
     parser = FormInspector()
     fields = set()
+    declared_inputs = set()
+    challenge_shapes = set()
     def walk(obj, depth=0):
         if depth > 12:
             return
@@ -37,6 +39,15 @@ def inspect(body):
             for k, v in obj.items():
                 if k in {"screen", "form", "formData", "components", "fields", "userViews", "properties", "parameters", "nextEvent", "_links", "next", "html", "htmlTemplate", "pollProps", "challenge", "challengeStatus"}:
                     fields.add(k)
+                if k == "challenge":
+                    challenge_shapes.add(type(v).__name__)
+                    if isinstance(v, dict):
+                        if any(x in v for x in ("preferredControlType", "displayName", "enableParameters")):
+                            challenge_shapes.add("property-definition")
+                        if "value" in v:
+                            challenge_shapes.add("value-present")
+                if k in {"propertyName", "key", "name"} and isinstance(v, str) and v.lower() in {"username", "email", "password", "otp", "captcha", "passcode", "challenge", "customhtml", "formfieldslist", "customscript", "sktemplate"}:
+                    declared_inputs.add(v.lower())
                 walk(v, depth + 1)
             typ = obj.get("type")
             if isinstance(typ, str):
@@ -62,6 +73,8 @@ def inspect(body):
     if isinstance(screen, dict):
         names = {"properties", "userViews", "html", "htmlTemplate", "form", "type", "name", "components", "fields", "nextEvent", "pollProps", "challenge", "challengeStatus", "screenTemplateName"}
         print("Known screen keys:", ", ".join(sorted(names.intersection(screen))) or "(none)")
+    print("Declared known fields:", ", ".join(sorted(declared_inputs)) or "(none)")
+    print("Challenge structure:", ", ".join(sorted(challenge_shapes)) or "(none)")
     print("Stopped before submitting credentials.")
 
 def main():
