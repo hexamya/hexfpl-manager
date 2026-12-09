@@ -16,6 +16,8 @@ CHECKS=[
     ("chip_save.py",),
     ("web_server.py","--mock"),
     ("test_integration.py",),
+    ("telegram_auth.py",),
+    ("test_telegram.py",),
 ]
 for script,*args in CHECKS:
     print("\n==>",script,*args,flush=True)

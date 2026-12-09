@@ -1,6 +1,8 @@
 """Single-user web dashboard; optional lineup write. Run on a trusted private desktop."""
 import argparse
 import secrets
+import os
+import stat
 import sys
 from pathlib import Path
 from threading import Lock
@@ -11,7 +13,8 @@ from lineup import preview, LineupError
 from lineup_save import LineupSaver, SaveUnknown
 from transfer_save import TransferSaver
 from chip_save import ChipSaver
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
+from telegram_auth import TelegramSessions, TelegramAuthError
 from fastapi.staticfiles import StaticFiles
 import uvicorn
 
@@ -20,6 +23,9 @@ from session_manager import SessionManager, LoginRequired
 
 DIST = Path(__file__).resolve().parent.parent / "web" / "dist"
 
+
+class TelegramLaunch(BaseModel):
+    init_data: str = Field(min_length=1,max_length=16384)
 
 class Selection(BaseModel):
     order: list[StrictInt] = Field(min_length=15, max_length=15)
@@ -59,7 +65,7 @@ class TransferPreview(BaseModel):
 class ChipSaveRequest(SaveRequest):
     expected_chip: str
 
-def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False, allow_paid=False, enable_chips=False, enable_active_transfer=False):
+def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False, allow_paid=False, enable_chips=False, enable_active_transfer=False, telegram=None):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     lock = Lock()
     saver = LineupSaver(client, enabled=enable_save, enable_chips=enable_chips, enable_active_transfer=enable_active_transfer and enable_chips)
@@ -78,20 +84,22 @@ def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False
         response.headers["Cache-Control"] = "no-store"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
+        if telegram is None:
+            response.headers["X-Frame-Options"] = "DENY"
+        script = "'self' https://telegram.org" if telegram else "'self'"
+        frames = "https://web.telegram.org" if telegram else "'none'"
         response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; script-src 'self'; style-src 'self'; "
+            f"default-src 'self'; script-src {script}; style-src 'self'; "
             "img-src 'self' data:; connect-src 'self'; object-src 'none'; "
-            "base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+            f"base-uri 'none'; frame-ancestors {frames}; form-action 'none'"
         )
         return response
 
     def read(method, supplied, review=False, write=False):
         nonlocal write_blocked
-        if not supplied or not secrets.compare_digest(supplied.encode(), key.encode()):
-            raise HTTPException(401, "Dashboard key required")
-        # A single lock protects the requests session and refresh-token rotation.
         with lock:
+            if not (telegram.valid(supplied) if telegram else supplied and secrets.compare_digest(supplied.encode(),key.encode())):
+                raise HTTPException(401,"Reopen Mini App from Telegram" if telegram else "Dashboard key required")
             if write_blocked and (review or write):
                 raise HTTPException(409, 'Writes blocked after an uncertain result. Check official FPL before restarting the server.')
             if review:
@@ -116,6 +124,31 @@ def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False
             finally:
                 if write:
                     clear_reviews()
+
+    @app.get("/api/config")
+    def config():
+        return {"telegram":telegram is not None}
+
+    @app.post("/api/telegram/session")
+    def telegram_session(body: TelegramLaunch):
+        if telegram is None:
+            raise HTTPException(404,"Telegram mode disabled")
+        with lock:
+            try:
+                return {"session":telegram.open(body.init_data)}
+            except TelegramAuthError as exc:
+                raise HTTPException(401,str(exc)) from None
+
+    @app.post("/api/telegram/logout")
+    def telegram_logout(x_hexfpl_ui_key: str = Header(default="")):
+        if telegram is None:
+            raise HTTPException(404,"Telegram mode disabled")
+        with lock:
+            if not telegram.valid(x_hexfpl_ui_key):
+                raise HTTPException(401,"Invalid session")
+            telegram.close(x_hexfpl_ui_key)
+            clear_reviews()
+        return {"status":"closed"}
 
     @app.get("/api/dashboard")
     def dashboard(x_hexfpl_ui_key: str = Header(default="")):
@@ -172,28 +205,51 @@ def create_app(client, key, dist=DIST, enable_save=False, enable_transfers=False
     if (dist / "index.html").is_file():
         @app.get("/")
         def index():
+            if telegram:
+                html=(dist / "index.html").read_text(encoding="utf-8")
+                return HTMLResponse(html.replace("</head>", '<script src="https://telegram.org/js/telegram-web-app.js"></script></head>'))
             return FileResponse(dist / "index.html")
 
         app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
     return app
 
 
-def run(port, enable_save=False, enable_transfers=False, allow_paid=False, enable_chips=False, enable_active_transfer=False):
+def private_secret(path):
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW)
+    with os.fdopen(fd,"r",encoding="utf-8") as handle:
+        st=os.fstat(handle.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_uid!=os.getuid() or st.st_mode&0o077:
+            raise RuntimeError("Secret file must be private and service-owned")
+        value=handle.read(4097).rstrip("\r\n")
+        if not value or len(value)>4096:
+            raise RuntimeError("Invalid secret file")
+        return value
+
+def run(port, enable_save=False, enable_transfers=False, allow_paid=False, enable_chips=False, enable_active_transfer=False, telegram=None, vault_secret=None):
     from lab import guarded_session
-    from persistent_session import ask_vault
+    from persistent_session import ask_vault, Vault, DEFAULT
     if not (DIST / "index.html").is_file():
         raise RuntimeError("Build the React frontend first")
-    vault = ask_vault()
+    if vault_secret:
+        passphrase=private_secret(vault_secret)
+        if len(passphrase)<12:
+            raise RuntimeError('Vault passphrase too short')
+        vault=Vault(DEFAULT,passphrase)
+    else:
+        vault=ask_vault()
     with vault.locked(), guarded_session() as http:
         manager = SessionManager(http, vault.load(), vault=vault)
         try:
             manager.refresh()
             key = secrets.token_urlsafe(24)
-            app = create_app(FPLClient(manager), key, enable_save=enable_save, enable_transfers=enable_transfers, allow_paid=allow_paid, enable_chips=enable_chips, enable_active_transfer=enable_active_transfer)
+            app = create_app(FPLClient(manager), key, enable_save=enable_save, enable_transfers=enable_transfers, allow_paid=allow_paid, enable_chips=enable_chips, enable_active_transfer=enable_active_transfer, telegram=telegram)
             print('Paid-transfer saving enabled.' if enable_transfers and allow_paid else 'Free-transfer saving enabled.' if enable_transfers else 'Transfer preview only.')
             print("Lineup saving enabled." if enable_save else "Preview-only mode.")
             print("Private dashboard: http://127.0.0.1:" + str(port), flush=True)
-            print("Temporary dashboard key (enter in browser, never share): " + key, flush=True)
+            if telegram:
+                print("Owner-only Telegram authentication enabled.",flush=True)
+            else:
+                print("Temporary dashboard key (enter in browser, never share): " + key, flush=True)
             print("Keep the forwarded port PRIVATE. Ctrl+C stops the dashboard.", flush=True)
             uvicorn.run(app, host="127.0.0.1", port=port, access_log=False)
         finally:
@@ -246,13 +302,21 @@ if __name__ == "__main__":
     parser.add_argument("--enable-paid-transfers", action="store_true")
     parser.add_argument("--enable-chip-save", action="store_true")
     parser.add_argument("--enable-active-transfer-chips", action="store_true")
+    parser.add_argument("--telegram-owner-id",type=int)
+    parser.add_argument("--telegram-bot-token-file")
+    parser.add_argument("--vault-passphrase-file")
     args = parser.parse_args()
+    if (args.telegram_owner_id is None) != (args.telegram_bot_token_file is None):
+        parser.error("Telegram owner ID and bot token file must be supplied together")
+    if args.vault_passphrase_file and args.telegram_owner_id is None:
+        parser.error("Unattended vault requires owner-only Telegram mode")
     if args.enable_active_transfer_chips and not args.enable_chip_save:
         parser.error("--enable-active-transfer-chips requires --enable-chip-save")
     if args.enable_paid_transfers and not args.enable_transfer_save:
         parser.error("--enable-paid-transfers requires --enable-transfer-save")
     try:
-        mock() if args.mock else run(args.port, args.enable_lineup_save, args.enable_transfer_save, args.enable_paid_transfers, args.enable_chip_save, args.enable_active_transfer_chips)
+        telegram=TelegramSessions(private_secret(args.telegram_bot_token_file),args.telegram_owner_id) if args.telegram_owner_id is not None else None
+        mock() if args.mock else run(args.port, args.enable_lineup_save, args.enable_transfer_save, args.enable_paid_transfers, args.enable_chip_save, args.enable_active_transfer_chips, telegram, args.vault_passphrase_file)
     except Exception as exc:
         print("FAIL:", type(exc).__name__, file=sys.stderr)
         sys.exit(1)

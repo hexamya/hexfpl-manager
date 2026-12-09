@@ -66,3 +66,6 @@ Private, single-user FastAPI + React dashboard. Follow [web setup](auth_lab/WEB.
 ## Offline checks
 
 Run `python auth_lab/run_checks.py` and `npm --prefix web run build`. The 0.1.0 release candidate remains experimental until regression checks and live validation are complete. See the Actions tab for results.
+
+## Telegram Mini App prototype
+Owner-only automatic Telegram login with the existing FPL vault. See [setup and limitations](auth_lab/TELEGRAM.md). Seamless first-time FPL linking requires an approved OAuth callback and remains unimplemented.

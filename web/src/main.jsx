@@ -41,6 +41,37 @@ function Transfers({data}){
 }
 function App(){
   const [key,setKey]=useState(''),[draft,setDraft]=useState(''),[tab,setTab]=useState('dashboard'),[data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[reload,setReload]=useState(0),[saved,setSaved]=useState('');
+  const [mode,setMode]=useState('loading'),[authError,setAuthError]=useState('');
+  useEffect(()=>{
+    let cancelled=false;
+    async function start(){
+      try {
+        const response=await fetch('/api/config',{cache:'no-store'});
+        if(!response.ok)throw new Error('Unable to load app configuration.');
+        const cfg=await response.json();
+        if(cancelled)return;
+        if(!cfg.telegram){setMode('local');return;}
+        setMode('telegram');
+        const app=window.Telegram?.WebApp;
+        app?.ready();app?.expand();
+        if(!app?.initData)throw new Error('Open HexFPL Manager inside Telegram.');
+        const reply=await fetch('/api/telegram/session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({init_data:app.initData}),cache:'no-store'});
+        const body=await reply.json();
+        if(!reply.ok||!body.session)throw new Error(body.detail||'Telegram authentication failed.');
+        if(!cancelled)setKey(body.session);
+      }catch(e){if(!cancelled){setAuthError(e.message);setMode(m=>m==='loading'?'error':m);}}
+    }
+    start();
+    return ()=>{cancelled=true;};
+  },[]);
+  async function lock(){
+    if(mode==='telegram'){
+      try{await fetch('/api/telegram/logout',{method:'POST',headers:{'X-HexFPL-UI-Key':key},cache:'no-store'});}catch{}
+      setAuthError('Close and reopen the Mini App to sign in again.');
+      window.Telegram?.WebApp?.close();
+    }
+    setKey('');setDraft('');setData(null);setError('');setSaved('');
+  }
   useEffect(()=>{
     if(!key)return;
     const controller=new AbortController();
@@ -52,8 +83,8 @@ function App(){
       .finally(()=>{if(!controller.signal.aborted)setBusy(false);});
     return ()=>controller.abort();
   },[key,tab,reload]);
-  return <><header><div className="brand"><span className="hex">⬡</span><div>HexFPL <strong>Manager</strong><small>PERSONAL FANTASY COMPANION</small></div></div>{key&&<button className="subtle" onClick={()=>{setKey('');setDraft('');setData(null);setError('');setSaved('');}}>Lock</button>}</header>
-  <main>{!key?<section className="unlock panel"><div className="eyebrow">PRIVATE WORKSPACE</div><h1>Unlock dashboard</h1><p className="muted">Use the temporary dashboard key shown in your running terminal. Do not enter your FPL password or vault passphrase here.</p><form onSubmit={e=>{e.preventDefault();setKey(draft.trim());setDraft('');}}><input type="password" value={draft} onChange={e=>setDraft(e.target.value)} placeholder="Temporary dashboard key" autoComplete="off" required/><button>Unlock</button></form></section>:<>
+  return <><header><div className="brand"><span className="hex">⬡</span><div>HexFPL <strong>Manager</strong><small>PERSONAL FANTASY COMPANION</small></div></div>{key&&<button className="subtle" onClick={lock}>{mode==='telegram'?'Close':'Lock'}</button>}</header>
+  <main>{!key?(mode!=='local'?<section className="unlock panel"><div className="eyebrow">TELEGRAM MINI APP</div><h1>{authError?'Unable to connect':'Connecting…'}</h1><p className="muted">{authError||'Signing in automatically. No dashboard key required.'}</p></section>:<section className="unlock panel"><div className="eyebrow">PRIVATE WORKSPACE</div><h1>Unlock dashboard</h1><p className="muted">Use the temporary dashboard key shown in your running terminal. Do not enter your FPL password or vault passphrase here.</p><form onSubmit={e=>{e.preventDefault();setKey(draft.trim());setDraft('');}}><input type="password" value={draft} onChange={e=>setDraft(e.target.value)} placeholder="Temporary dashboard key" autoComplete="off" required/><button>Unlock</button></form></section>):<>
   <nav>{['dashboard','pickteam','market','history','transfers'].map(t=><button className={tab===t?'selected':'subtle'} key={t} onClick={()=>{if(tab!==t){setData(null);setTab(t);}}}>{t==='dashboard'?'Squad':t==='pickteam'?'Pick Team':t==='market'?'Transfers':t==='history'?'History':'Transfer History'}</button>)}<button className="subtle refresh" disabled={busy} onClick={()=>setReload(n=>n+1)}>Refresh</button></nav>
   {saved&&<div className="preview-result">{saved}</div>}{error&&<div className="notice">{error}</div>}{busy&&<p className="muted">Loading…</p>}
   {!busy&&data&&['dashboard','pickteam','market'].includes(tab)&&<Deadline event={data.lineup_event}/>}
